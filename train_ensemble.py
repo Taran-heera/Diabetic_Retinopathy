@@ -123,11 +123,9 @@ def main():
     parser.add_argument("--output-dir", default="ensemble_results")
     parser.add_argument("--max-records", type=int, default=0)
     args = parser.parse_args()
-    if not torch.cuda.is_available():
-        raise RuntimeError("CUDA is required for this run; torch.cuda.is_available() is false")
     random.seed(42)
     torch.manual_seed(42)
-    device = torch.device("cuda")
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     output_dir = Path(args.output_dir)
     output_dir.mkdir(exist_ok=True)
     records = load_records(args.label_file, args.image_dir)
@@ -149,7 +147,8 @@ def main():
     sample_weights = torch.tensor([class_weights[label] for _, label in training_records], dtype=torch.double)
     train_loader = DataLoader(train_dataset, batch_size=args.batch_size, sampler=WeightedRandomSampler(sample_weights, len(sample_weights), replacement=True), pin_memory=True)
     validation_loader = DataLoader(validation_dataset, batch_size=args.batch_size, shuffle=False, pin_memory=True)
-    print(f"Device: {device} ({torch.cuda.get_device_name(0)})", flush=True)
+    device_name = torch.cuda.get_device_name(0) if device.type == "cuda" else "CPU"
+    print(f"Device: {device} ({device_name})", flush=True)
     print(f"Training images: {len(training_records)} | Validation images: {len(validation_records)}", flush=True)
     model_metrics, validation_probabilities = {}, []
     for name in MODEL_NAMES:
@@ -188,7 +187,7 @@ def main():
         torch.cuda.empty_cache()
     ensemble_probabilities = sum(weight * probability for weight, probability in zip(MODEL_WEIGHTS, validation_probabilities))
     ensemble_metrics = metrics(labels, ensemble_probabilities.argmax(1).tolist())
-    result = {"device": str(device), "gpu": torch.cuda.get_device_name(0), "records": len(records), "models": model_metrics, "ensemble": ensemble_metrics, "ensemble_weights": dict(zip(MODEL_NAMES, MODEL_WEIGHTS)), "baseline": {"accuracy": 0.7768313458262351}}
+    result = {"device": str(device), "gpu": device_name if device.type == "cuda" else None, "records": len(records), "models": model_metrics, "ensemble": ensemble_metrics, "ensemble_weights": dict(zip(MODEL_NAMES, MODEL_WEIGHTS)), "baseline": {"accuracy": 0.7768313458262351}}
     (output_dir / "metrics.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     write_dashboard(result, "metrics_dashboard.html")
     print(f"Ensemble accuracy: {ensemble_metrics['accuracy']:.3f}", flush=True)

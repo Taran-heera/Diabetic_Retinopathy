@@ -14,24 +14,57 @@ from torchvision import models, transforms
 BASE_DIR = Path(__file__).resolve().parent
 CHECKPOINT_PATH = BASE_DIR / "drNet_resnet18.pt"
 CLASS_NAMES = ["Level 0", "Level 1", "Level 2", "Level 3", "Level 4"]
+MODEL_SPECS = [
+    ("efficientnet_b3", BASE_DIR / "ensemble_results" / "efficientnet_b3.pt", 0.45),
+    ("densenet121", BASE_DIR / "ensemble_results" / "densenet121.pt", 0.30),
+    ("convnext_tiny", BASE_DIR / "ensemble_results" / "convnext_tiny.pt", 0.25),
+]
 MAX_UPLOAD_BYTES = 12 * 1024 * 1024
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES
 
 
-def load_model():
-    if not CHECKPOINT_PATH.is_file():
-        raise FileNotFoundError(f"Missing model checkpoint: {CHECKPOINT_PATH.name}")
-    model = models.resnet18(weights=None)
-    model.fc = nn.Linear(model.fc.in_features, len(CLASS_NAMES))
-    checkpoint = torch.load(CHECKPOINT_PATH, map_location="cpu", weights_only=False)
+def build_model(name):
+    if name == "efficientnet_b3":
+        model = models.efficientnet_b3(weights=None)
+        model.classifier[1] = nn.Linear(model.classifier[1].in_features, len(CLASS_NAMES))
+    elif name == "densenet121":
+        model = models.densenet121(weights=None)
+        model.classifier = nn.Linear(model.classifier.in_features, len(CLASS_NAMES))
+    elif name == "convnext_tiny":
+        model = models.convnext_tiny(weights=None)
+        model.classifier[2] = nn.Linear(model.classifier[2].in_features, len(CLASS_NAMES))
+    elif name == "resnet18":
+        model = models.resnet18(weights=None)
+        model.fc = nn.Linear(model.fc.in_features, len(CLASS_NAMES))
+    else:
+        raise ValueError(f"Unsupported model architecture: {name}")
+    return model
+
+
+def load_checkpoint(name, path):
+    if not path.is_file():
+        return None
+    model = build_model(name)
+    checkpoint = torch.load(path, map_location="cpu", weights_only=False)
     model.load_state_dict(checkpoint["model_state_dict"])
     model.eval()
     return model
 
 
-MODEL = load_model()
+MODELS = []
+for model_name, model_path, model_weight in MODEL_SPECS:
+    loaded_model = load_checkpoint(model_name, model_path)
+    if loaded_model is not None:
+        MODELS.append((model_name, loaded_model, model_weight))
+if not MODELS:
+    fallback_model = load_checkpoint("resnet18", CHECKPOINT_PATH)
+    if fallback_model is None:
+        raise FileNotFoundError("No trained model checkpoint is available for inference.")
+    MODELS.append(("resnet18", fallback_model, 1.0))
+
+MODEL_LABEL = "Weighted ensemble" if len(MODELS) > 1 else MODELS[0][0].replace("_", " ").title()
 PREPROCESS = transforms.Compose([
     transforms.Resize((224, 224)),
     transforms.ToTensor(),
@@ -138,7 +171,11 @@ def classify_image(image_bytes, capture_mode="fundus"):
 
     tensor = PREPROCESS(image).unsqueeze(0)
     with torch.inference_mode():
-        probabilities = torch.softmax(MODEL(tensor), dim=1)[0]
+        probabilities = sum(
+            weight * torch.softmax(model(tensor), dim=1)[0]
+            for _, model, weight in MODELS
+        )
+        probabilities = probabilities / probabilities.sum().clamp_min(1e-8)
 
     predicted_index = int(probabilities.argmax().item())
     confidence = float(probabilities[predicted_index].item())
@@ -166,6 +203,8 @@ def classify_image(image_bytes, capture_mode="fundus"):
 
     return {
         "capture_mode": capture_mode,
+        "model": MODEL_LABEL,
+        "model_count": len(MODELS),
         "category": "No DR likely" if not_dr else "DR likely",
         "grade": predicted_grade,
         "confidence": confidence,
@@ -192,7 +231,7 @@ def index():
 
 @app.get("/health")
 def health():
-    return jsonify({"status": "ok", "model": "resnet18", "classes": len(CLASS_NAMES)})
+    return jsonify({"status": "ok", "model": MODEL_LABEL, "models_loaded": len(MODELS), "classes": len(CLASS_NAMES)})
 
 
 @app.post("/predict")

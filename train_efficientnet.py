@@ -77,7 +77,7 @@ def calculate_metrics(labels, predictions):
 def evaluate(model, loader, device):
     model.eval()
     probabilities, labels = [], []
-    with torch.no_grad(), autocast("cuda"):
+    with torch.no_grad(), autocast(device.type, enabled=device.type == "cuda"):
         for images, batch_labels in loader:
             probabilities.append(torch.softmax(model(images.to(device, non_blocking=True)), dim=1).float().cpu())
             labels.extend(batch_labels.tolist())
@@ -92,14 +92,13 @@ def main():
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--output", default="efficientnet_b3_finetuned.pt")
     args = parser.parse_args()
-    if not torch.cuda.is_available():
-        raise RuntimeError("CUDA is required; GPU training was not enabled")
     random.seed(42)
     torch.manual_seed(42)
-    device = torch.device("cuda")
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     records = load_records(args.label_file, args.image_dir)
     train_records, validation_records = split_records(records)
-    print(f"Device: {device} ({torch.cuda.get_device_name(0)})", flush=True)
+    device_name = torch.cuda.get_device_name(0) if device.type == "cuda" else "CPU"
+    print(f"Device: {device} ({device_name})", flush=True)
     print(f"Full dataset: {len(records)} | Training: {len(train_records)} | Validation: {len(validation_records)}", flush=True)
     normalize = transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
     train_transform = transforms.Compose([transforms.RandomResizedCrop(224, scale=(0.85, 1.0)), transforms.RandomHorizontalFlip(), transforms.RandomRotation(10), transforms.ToTensor(), normalize])
@@ -116,7 +115,7 @@ def main():
         parameter.requires_grad = False
     model = model.to(device)
     criterion = nn.CrossEntropyLoss(label_smoothing=0.05)
-    scaler = GradScaler("cuda")
+    scaler = GradScaler("cuda", enabled=device.type == "cuda")
     best_accuracy = -1
     best_metrics = None
     for epoch in range(args.epochs):
@@ -133,7 +132,7 @@ def main():
         for images, labels in train_loader:
             images, labels = images.to(device, non_blocking=True), labels.to(device, non_blocking=True)
             optimizer.zero_grad(set_to_none=True)
-            with autocast("cuda"):
+            with autocast(device.type, enabled=device.type == "cuda"):
                 outputs = model(images)
                 loss = criterion(outputs, labels)
             scaler.scale(loss).backward()
@@ -149,7 +148,7 @@ def main():
             best_accuracy = current["accuracy"]
             best_metrics = current
             torch.save({"model_state_dict": model.state_dict(), "class_names": CLASS_NAMES, "device": str(device), "metrics": current}, args.output)
-    result = {"device": str(device), "gpu": torch.cuda.get_device_name(0), "records": len(records), "training_records": len(train_records), "validation_records": len(validation_records), "model": "EfficientNet-B3 fine-tuned", "metrics": best_metrics, "baseline_accuracy": 0.7768313458262351}
+    result = {"device": str(device), "gpu": device_name if device.type == "cuda" else None, "records": len(records), "training_records": len(train_records), "validation_records": len(validation_records), "model": "EfficientNet-B3 fine-tuned", "metrics": best_metrics, "baseline_accuracy": 0.7768313458262351}
     Path("efficientnet_metrics.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     print(f"Saved {args.output} and efficientnet_metrics.json", flush=True)
 

@@ -73,8 +73,8 @@
       </section>
 
       <section class="operations-bar" id="quality"><div><span class="bar-label">Quality-aware workflow</span><strong>Every result carries an acquisition quality signal.</strong></div><div class="operations-stats"><span><b>5</b> severity grades</span><span><b>AI</b> visual evidence</span><span><b>LOCAL</b> processing</span></div></section>
-      <section class="integration-drawer" id="integration"><div><span class="bar-label">Model integration</span><strong>MATLAB explainability tools are available in this project.</strong><p>Simulink is not connected yet. The next integration point is a deployable model block for the same quality gate and review output.</p></div><span class="integration-status">Integration planned</span></section>
-      <footer class="app-footer"><span>RetinaDesk Screening Console · Decision support only</span><span>Model: ResNet18 · Five-grade classification</span></footer>
+      <section class="integration-drawer" id="integration"><div><span class="bar-label">Model integration</span><strong>Three trained vision models are active for this screening.</strong><p>Predictions are combined from the available EfficientNet-B3, DenseNet-121, and ConvNeXt-Tiny checkpoints. A clinician must make the final decision.</p></div><span class="integration-status">Ensemble active</span></section>
+      <footer class="app-footer"><span>RetinaDesk Screening Console · Decision support only</span><span>Model: Weighted ensemble · Five-grade classification</span></footer>
     </section>
   </main>
 
