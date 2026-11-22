@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: dr-retinopathy-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: ALLOWED_ORIGINS
+        value: https://dr-screening-dheepu-jith-taran.netlify.app,http://localhost:5173,http://127.0.0.1:5173

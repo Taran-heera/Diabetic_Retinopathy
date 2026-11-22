@@ -486,7 +486,8 @@ app.add_middleware(
         origin.strip()
         for origin in os.getenv(
             "ALLOWED_ORIGINS",
-            "http://localhost:5173,http://127.0.0.1:5173",
+            "http://localhost:5173,http://127.0.0.1:5173,"
+            "https://dr-screening-dheepu-jith-taran.netlify.app",
         ).split(",")
         if origin.strip()
     ],
