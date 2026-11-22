@@ -1,0 +1,14 @@
+.git
+.venv
+.tools
+frontend/node_modules
+frontend/dist
+__pycache__
+*.pyc
+data/screening_app.db*
+train_images
+val_images
+test_images
+data/raw
+ensemble_results
+eyepacs_*

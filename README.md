@@ -1,37 +1,81 @@
-# DR Explainability Module
+# Diabetic Retinopathy Screening
 
-This folder contains architecture-independent MATLAB explainability utilities for the APTOS 2019 diabetic retinopathy task.
+This repository contains a research prototype for quality-aware, uncertainty-aware and explainable diabetic retinopathy screening. It is not an autonomous medical diagnosis device.
 
-## Local screening application
+## Dataset status
 
-The repository includes trained ResNet-18, EfficientNet-B3, DenseNet-121, and ConvNeXt-Tiny checkpoints, a Flask backend, and a browser interface. The application automatically uses the three-model weighted ensemble when those files are present and falls back to ResNet-18 if they are not. After cloning:
+The verified dataset now contains **38,788 nominal labelled fundus images**:
 
-```text
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
-python app.py
+- 35,126 EyePACS resized training images
+- 2,930 local training images
+- 366 local validation images
+- 366 local test images
+
+The 25,000-image target has been exceeded. The EyePACS download is a resized Kaggle mirror and its dataset license/provenance must be reviewed before publication. The two EyePACS image folders are alternative variants; they are not added together.
+
+The safe expansion path is:
+
+1. Keep APTOS local and held out for external evaluation.
+2. Add EyePACS using the official Kaggle CLI after accepting its rules.
+3. Add DDR from its official source.
+4. Add IDRiD for lesion annotations.
+5. Add BRSET/Messidor-2 only after official access approval.
+
+Do not count augmented images as new original images, and do not claim 25,000 images until a manifest verifies them.
+
+## Run locally
+
+```powershell
+python -m pip install -r backend\requirements.txt
+python scripts\check_gpu.py
+python -m uvicorn backend.app.main:app --reload --port 8000
 ```
 
-Open `http://127.0.0.1:5001` in a browser. The default port is `5001`; set the `PORT` environment variable to use another port. The application supports fundus image upload, close-eye camera capture, quality scoring, screening output, probability distribution, and explainability review panels.
+In another terminal:
 
-The application is a research prototype and decision-support tool, not a clinical diagnosis device. The included ResNet checkpoint is required for inference and is versioned with the repository.
-
-To retrain the ensemble, use the included APTOS data and run `python train_ensemble.py --image-dir train_images/train_images --label-file train_1.csv`. Training uses CUDA when available and falls back to CPU, so it no longer exits just because a GPU is unavailable. Use a smaller `--max-records` value for a quick smoke run.
-
-## Dataset
-
-Download APTOS 2019 manually from Kaggle and place the files in this layout:
-
-```text
-data/aptos/train.csv
-data/aptos/train_images/*.png
+```powershell
+cd frontend
+npm install
+npm run dev
 ```
 
-## MATLAB demo
+Open `http://localhost:5173`.
 
-1. Run `train_dr_classifier(fullfile(pwd, "data", "aptos", "train_images"), fullfile(pwd, "data", "aptos", "train.csv"), "resnet18")`.
-2. Save the result as `drNet.mat` with variable name `net`.
-3. Run `demo_explainability`.
+## Simulation
 
-`generateGradCAM` currently uses MATLAB's documented `gradCAM(net, img, targetClass)` API. The selected architecture may require the network's expected preprocessing or a feature-layer argument; that choice belongs in the confirmed training wrapper.
+The Simulation workspace is wired to `POST /api/v1/simulation/run` and runs a
+deterministic Python implementation of the same queue contract as
+`simulation/main_simulation.m`. Each run accepts a reproducible random seed and
+reports throughput, completion time, specialist wait, resource utilization and
+the estimated bottleneck.
+
+MATLAB and Simulink are optional integrations. This repository includes
+`simulation/build_screening_simulink.m`, which creates the orchestration shell
+when run inside MATLAB/Simulink. A licensed MATLAB installation and the
+Simulink/SimEvents toolboxes are required to execute a native model; the web
+application reports when they are unavailable and uses the Python fallback.
+
+## Dataset download
+
+Revoke any Kaggle token exposed in chat and create a replacement. Configure the Kaggle CLI using its normal user profile; never paste the replacement token into source code.
+
+```powershell
+python -m pip install kaggle
+python scripts\download_datasets.py --dataset eyepacs
+```
+
+The downloader requires explicit dataset selection and does not bypass gated access. After download, use the dataset validation/manifest tooling before training.
+
+## Model results
+
+The latest local three-model ensemble was trained on 2,930 images. Its measured validation results are stored in `ensemble_results/metrics.json`; the current accuracy is not a clinical validation claim. The new 35,126-image EyePACS pool has not yet been retrained or evaluated. Expanding the dataset alone does not guarantee higher accuracy: label harmonization, patient-level splits, class balance, calibration and external testing are required.
+
+## Known research gaps
+
+- 25,000+ image manifest and multi-dataset training pool
+- Trained quality model
+- Genuine model-native Grad-CAM
+- IDRiD/FGADR lesion segmentation
+- Temperature scaling and conformal coverage validation
+- Full patient/database workflow
+- Simulink/SimEvents model

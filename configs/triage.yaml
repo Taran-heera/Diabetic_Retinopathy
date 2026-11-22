@@ -1,0 +1,8 @@
+triage:
+  quality_reject_threshold: 0.35
+  quality_recapture_threshold: 0.55
+  max_recapture_attempts: 2
+  confidence_review_threshold: 0.70
+  entropy_review_threshold: 1.0
+  referable_grade: 2
+  thresholds_are_research_defaults: true
