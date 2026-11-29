@@ -1,1 +1,1 @@
-{"root":["./src/main.tsx","./src/vite-env.d.ts"],"version":"5.9.3"}
+{"root":["./src/api.ts","./src/context.ts","./src/evidence.tsx","./src/main.tsx","./src/ui.tsx","./src/views-clinical.tsx","./src/views-lab.tsx","./src/vite-env.d.ts"],"version":"5.9.3"}

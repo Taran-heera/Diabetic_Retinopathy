@@ -22,19 +22,32 @@ class FundusDataset(Dataset):
         self.records = records
         self.image_dir = Path(image_dir)
         self.transform = transform
-        self.images = [self.transform(Image.open(self.image_dir / f"{image_id}.png").convert("RGB")) for image_id, _ in records]
+
+    def _image_path(self, image_id):
+        for suffix in (".png", ".jpg", ".jpeg", ".webp"):
+            candidate = self.image_dir / f"{image_id}{suffix}"
+            if candidate.is_file():
+                return candidate
+        raise FileNotFoundError(f"No image found for {image_id} in {self.image_dir}")
 
     def __len__(self):
         return len(self.records)
 
     def __getitem__(self, index):
-        return self.images[index], self.records[index][1]
+        image_id, label = self.records[index]
+        with Image.open(self._image_path(image_id)) as image:
+            image = image.convert("RGB")
+        return self.transform(image), label
 
 
 def load_records(label_file, image_dir):
-    available = {path.stem for path in Path(image_dir).glob("*.png")}
+    available = {path.stem for path in Path(image_dir).iterdir() if path.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}}
     with open(label_file, newline="", encoding="utf-8-sig") as stream:
-        records = [(row["id_code"], int(row["diagnosis"])) for row in csv.DictReader(stream) if row["id_code"] in available]
+        rows = csv.DictReader(stream)
+        field_names = rows.fieldnames or []
+        image_field = "id_code" if "id_code" in field_names else "image"
+        label_field = "diagnosis" if "diagnosis" in field_names else "level"
+        records = [(row[image_field], int(row[label_field])) for row in rows if row[image_field] in available]
     if not records or {label for _, label in records} != set(range(5)):
         raise ValueError("The label file and image directory must contain all five classes")
     return records
@@ -189,7 +202,7 @@ def main():
     ensemble_metrics = metrics(labels, ensemble_probabilities.argmax(1).tolist())
     result = {"device": str(device), "gpu": device_name if device.type == "cuda" else None, "records": len(records), "models": model_metrics, "ensemble": ensemble_metrics, "ensemble_weights": dict(zip(MODEL_NAMES, MODEL_WEIGHTS)), "baseline": {"accuracy": 0.7768313458262351}}
     (output_dir / "metrics.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
-    write_dashboard(result, "metrics_dashboard.html")
+    write_dashboard(result, output_dir / "metrics_dashboard.html")
     print(f"Ensemble accuracy: {ensemble_metrics['accuracy']:.3f}", flush=True)
     print("Wrote ensemble_results/metrics.json and metrics_dashboard.html", flush=True)
 

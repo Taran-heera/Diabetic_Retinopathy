@@ -2,6 +2,7 @@ FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONDONTWRITEBYTECODE=1
+ENV PORT=7860
 
 WORKDIR /app
 
@@ -15,10 +16,14 @@ RUN python -m pip install --upgrade pip \
     && python -m pip install --no-cache-dir -r /tmp/backend-requirements.txt
 
 COPY backend ./backend
+COPY dr_pipeline ./dr_pipeline
 COPY configs ./configs
-COPY data ./data
 COPY drNet_resnet18.pt ./drNet_resnet18.pt
+
+# The SQLite store lives in /app/data; hosts such as Hugging Face run as a non-root user.
+RUN mkdir -p /app/data && chmod -R 777 /app/data
 
 EXPOSE 7860
 
-CMD ["uvicorn", "backend.app.main:app", "--host", "0.0.0.0", "--port", "7860"]
+# Render injects $PORT; Hugging Face Spaces uses 7860.
+CMD ["sh", "-c", "uvicorn backend.app.main:app --host 0.0.0.0 --port ${PORT}"]

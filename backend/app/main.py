@@ -1,225 +1,126 @@
 from __future__ import annotations
 
-import base64
 import io
 import json
-import random
-import shutil
-import time
 import os
-from xml.sax.saxutils import escape
-from uuid import uuid4
+import subprocess
+import sys
+import threading
+import time
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
-import numpy as np
 import torch
 import yaml
-import cv2
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import Response
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, Field
-from reportlab.lib import colors
-from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.lib.units import mm
-from reportlab.platypus import Image as ReportImage, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
-from torch import nn
-from torchvision import models, transforms
-from .database import initialize, list_screenings, save_screening, save_simulation
 
+from dr_pipeline import CLASS_NAMES, REFERABLE_GRADE
+
+from . import database as db
+from .consensus import agreement, can_adjudicate, required_reads, resolve
+from .inference import DEVICE, classify, gradcam, load_engine, prepare
+from .quality import quality_score
+from .report import build_report_pdf
+from .simulation import SimulationRequest, matlab_status, run_matlab, run_simulation
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG_PATH = ROOT / "configs" / "triage.yaml"
-CLASS_NAMES = ["Level 0", "Level 1", "Level 2", "Level 3", "Level 4"]
 MAX_UPLOAD_BYTES = 12 * 1024 * 1024
-DATABASE_PATH = ROOT / "data" / "screening_app.db"
-initialize(DATABASE_PATH)
+DATABASE_PATH = Path(os.getenv("SCREENING_DB", str(ROOT / "data" / "screening_app.db")))
+RUN_NAME = os.getenv("TRAINING_RUN", "retinagrade_b3")
+RUN_DIR = ROOT / "runs" / RUN_NAME
+db.initialize(DATABASE_PATH)
+
+app = FastAPI(title="RetinaGuard DR Screening API", version="2.0.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[o.strip() for o in os.getenv(
+        "ALLOWED_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173,https://dr-screening-dheepu-jith-taran.netlify.app",
+    ).split(",") if o.strip()],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# --------------------------------------------------------------------------- model deployment
+# The new model is published by dr_pipeline.calibrate (weights first, card last, both atomic).
+# The API hot-swaps to it when the card appears, but only if it passes a held-out quality gate.
+DEPLOY_CARD = ROOT / "models" / "retinagrade_b3_card.json"
+GATE_MIN_REFERABLE_AUC = 0.85
+GATE_MIN_QWK = 0.60
+_SWAP_LOCK = threading.Lock()
+_last_check = 0.0
 
 
-def apply_clahe(image: Image.Image) -> Image.Image:
-    """Apply LAB-channel CLAHE before 224px inference/visualization preprocessing."""
-    rgb = np.asarray(image.convert("RGB"))
-    lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB)
-    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
-    lab[:, :, 0] = clahe.apply(lab[:, :, 0])
-    enhanced = cv2.cvtColor(lab, cv2.COLOR_LAB2RGB)
-    return Image.fromarray(enhanced)
+def deployment_gate(card: dict[str, Any]) -> tuple[bool, str]:
+    evaluation = card.get("evaluation", {})
+    held_out = evaluation.get("test") or evaluation.get("val") or {}
+    auc, qwk = held_out.get("referable_auc"), held_out.get("qwk")
+    if auc is None or qwk is None:
+        return False, "Model card has no held-out metrics."
+    summary = f"held-out referable AUC {auc:.3f}, QWK {qwk:.3f}"
+    if auc < GATE_MIN_REFERABLE_AUC or qwk < GATE_MIN_QWK:
+        return False, f"Rejected: {summary} is below the gate (AUC >= {GATE_MIN_REFERABLE_AUC}, QWK >= {GATE_MIN_QWK})."
+    return True, f"Passed deployment gate: {summary}."
 
 
-class HealthResponse(BaseModel):
-    status: str
-    model: str
-    models_loaded: int
-    device: str
-    dataset_images: int
-    research_status: dict[str, str]
+def _initial_engine() -> tuple[Any, str | None, dict[str, Any], float | None]:
+    mtime = DEPLOY_CARD.stat().st_mtime if DEPLOY_CARD.is_file() else None
+    status: dict[str, Any] = {"state": "waiting", "reason": "RetinaGrade-B3 not published yet; legacy ensemble active."}
+    prefer_new = True
+    if mtime is not None:
+        try:
+            ok, reason = deployment_gate(json.loads(DEPLOY_CARD.read_text(encoding="utf-8")))
+        except (OSError, json.JSONDecodeError) as error:
+            ok, reason = False, f"Unreadable model card: {error}"
+        prefer_new = ok
+        status = {"state": "deployed" if ok else "rejected", "reason": reason}
+    try:
+        return load_engine(prefer_new), None, status, mtime
+    except (FileNotFoundError, RuntimeError, KeyError) as error:
+        return None, str(error), status, mtime
 
 
-class TriageDecision(BaseModel):
-    outcome: str
-    reason: list[str]
-    requires_human_review: bool
+ENGINE, MODEL_ERROR, DEPLOYMENT, _card_mtime = _initial_engine()
 
 
-class SimulationRequest(BaseModel):
-    patients_per_hour: float = Field(default=12, gt=0, le=240)
-    hours: float = Field(default=8, gt=0, le=24)
-    cameras: int = Field(default=2, gt=0, le=50)
-    specialists: int = Field(default=1, gt=0, le=50)
-    capture_seconds: float = Field(default=120, gt=0, le=3600)
-    ai_enabled: bool = True
-    ai_seconds: float = Field(default=8, ge=0, le=3600)
-    specialist_seconds: float = Field(default=300, gt=0, le=7200)
-    network_seconds: float = Field(default=2, ge=0, le=3600)
-    referral_rate: float = Field(default=0.18, ge=0, le=1)
-    seed: int = Field(default=42, ge=0, le=2_147_483_647)
-
-
-class SimulationResponse(BaseModel):
-    implementation: str
-    patients: int
-    average_completion_seconds: float
-    average_specialist_wait_seconds: float
-    throughput_per_hour: float
-    referral_rate: float
-    camera_utilization: float
-    specialist_utilization: float
-    bottleneck: str
-    seed: int
-
-
-class ReportRequest(BaseModel):
-    result: dict[str, Any]
-    context: dict[str, str] = Field(default_factory=dict)
-
-
-def build_report_pdf(request: ReportRequest) -> bytes:
-    result = request.result
-    buffer = io.BytesIO()
-    document = SimpleDocTemplate(buffer, pagesize=A4, rightMargin=18 * mm, leftMargin=18 * mm, topMargin=16 * mm, bottomMargin=16 * mm)
-    styles = getSampleStyleSheet()
-    styles.add(ParagraphStyle(name="ReportTitle", parent=styles["Title"], fontName="Helvetica-Bold", fontSize=20, textColor=colors.HexColor("#075b63"), spaceAfter=5))
-    styles.add(ParagraphStyle(name="ReportSub", parent=styles["Normal"], fontSize=9, textColor=colors.HexColor("#557276"), leading=13))
-    styles.add(ParagraphStyle(name="Section", parent=styles["Heading2"], fontSize=12, textColor=colors.HexColor("#075b63"), spaceBefore=12, spaceAfter=6))
-    styles.add(ParagraphStyle(name="Small", parent=styles["Normal"], fontSize=8, textColor=colors.HexColor("#557276"), leading=11))
-    styles.add(ParagraphStyle(name="TableText", parent=styles["Normal"], fontSize=8.5, textColor=colors.HexColor("#183943"), leading=11))
-    styles.add(ParagraphStyle(name="TableLabel", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=8.5, textColor=colors.HexColor("#075b63"), leading=11))
-    prediction = result.get("prediction", {})
-    quality = result.get("quality", {})
-    triage = result.get("triage", {})
-    explainability = result.get("explainability", {})
-    story: list[Any] = [
-        Paragraph("Diabetic Retinopathy Screening", styles["ReportTitle"]),
-        Paragraph("Sri Ramakrishna Engineering College", styles["ReportSub"]),
-        Paragraph("Done by Students - Kartheepan S, Shrijith A, Taran Pal Singh Heera", styles["ReportSub"]),
-        Spacer(1, 8),
-        Paragraph(f"Generated: {time.strftime('%d %B %Y, %H:%M')}", styles["Small"]),
-        Paragraph("Research decision-support report. This document is not a diagnosis.", styles["Small"]),
-        Paragraph("Screening summary", styles["Section"]),
-    ]
-    summary = [
-        [Paragraph("Model estimate", styles["TableLabel"]), Paragraph(escape(str(prediction.get("label", "Unavailable"))), styles["TableText"]), Paragraph(f"{float(prediction.get('confidence', 0)) * 100:.1f}% confidence", styles["TableText"])],
-        [Paragraph("Quality gate", styles["TableLabel"]), Paragraph(escape(str(quality.get("label", "Unavailable"))), styles["TableText"]), Paragraph(f"{float(quality.get('score', 0)) * 100:.1f}% score", styles["TableText"])],
-        [Paragraph("Recommended pathway", styles["TableLabel"]), Paragraph(escape(str(triage.get("outcome", "Unavailable")).replace("_", " ")), styles["TableText"]), Paragraph("Qualified clinician review required", styles["TableText"])],
-    ]
-    table = Table(summary, colWidths=[42 * mm, 60 * mm, 70 * mm])
-    table.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e7f4f1")), ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#c6deda")), ("FONTNAME", (0, 0), (-1, -1), "Helvetica"), ("FONTSIZE", (0, 0), (-1, -1), 9), ("TEXTCOLOR", (0, 0), (-1, -1), colors.HexColor("#183943")), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("BOTTOMPADDING", (0, 0), (-1, -1), 8), ("TOPPADDING", (0, 0), (-1, -1), 8)]))
-    story.append(table)
-    story.append(Paragraph("Explainable AI evidence", styles["Section"]))
-    story.append(Paragraph(str(explainability.get("method", "Grad-CAM unavailable")), styles["Small"]))
-    story.append(Paragraph(f"Target class: {explainability.get('target_class', 'Unavailable')} | Target layer: {explainability.get('target_layer', 'Unavailable')} | Activation strength: {explainability.get('activation_strength', 'Unavailable')}", styles["Small"]))
-    story.append(Paragraph(f"Attention concentration: {float(explainability.get('attention_percent', 0)):.1f}% of pixels above the visualization threshold.", styles["Small"]))
-    story.append(Paragraph(str(explainability.get("focus_summary", "")), styles["Small"]))
-    story.append(Paragraph(str(explainability.get("interpretation", "")), styles["Small"]))
-    story.append(Paragraph(str(explainability.get("limitations", "")), styles["Small"]))
-    variants = explainability.get("variants", {})
-    image_data = variants.get("amber") or explainability.get("heatmap")
-    if isinstance(image_data, str) and image_data.startswith("data:image"):
-        image_bytes = base64.b64decode(image_data.split(",", 1)[1])
-        image_path = io.BytesIO(image_bytes)
-        story.append(Spacer(1, 5))
-        story.append(ReportImage(image_path, width=92 * mm, height=70 * mm))
-    story.append(Paragraph("Context provided", styles["Section"]))
-    context_rows = [[Paragraph(escape(key.replace("_", " ").title()), styles["TableLabel"]), Paragraph(escape(str(value)), styles["TableText"])] for key, value in request.context.items() if value]
-    if context_rows:
-        context_table = Table(context_rows, colWidths=[52 * mm, 120 * mm])
-        context_table.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#d5e5e1")), ("FONTSIZE", (0, 0), (-1, -1), 8), ("TEXTCOLOR", (0, 0), (-1, -1), colors.HexColor("#557276")), ("BOTTOMPADDING", (0, 0), (-1, -1), 6), ("TOPPADDING", (0, 0), (-1, -1), 6)]))
-        story.append(context_table)
-    story.append(Paragraph("Safety guidance", styles["Section"]))
-    story.append(Paragraph("This result cannot determine the cause of an eye finding. Arrange an appointment with a qualified eye-care professional, especially for urgent referral or reduced vision.", styles["Small"]))
-    guidance = [
-        [Paragraph("DO", styles["TableLabel"]), Paragraph("Arrange an eye-care appointment, bring prior reports, medication information, and recent glucose or blood-pressure records.", styles["TableText"])],
-        [Paragraph("DO", styles["TableLabel"]), Paragraph("Seek urgent medical care for sudden vision loss, new flashes, many floaters, pain, or a curtain-like shadow.", styles["TableText"])],
-        [Paragraph("DO NOT", styles["TableLabel"]), Paragraph("Self-prescribe treatment or delay professional assessment because of this prototype result.", styles["TableText"])],
-        [Paragraph("DO NOT", styles["TableLabel"]), Paragraph("Treat the Grad-CAM highlight as a confirmed lesion, measurement, or explanation of cause.", styles["TableText"])],
-    ]
-    guidance_table = Table(guidance, colWidths=[28 * mm, 144 * mm])
-    guidance_table.setStyle(TableStyle([("BACKGROUND", (0, 0), (0, 1), colors.HexColor("#e7f4f1")), ("BACKGROUND", (0, 2), (0, 3), colors.HexColor("#fff0ed")), ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#d5e5e1")), ("VALIGN", (0, 0), (-1, -1), "TOP"), ("BOTTOMPADDING", (0, 0), (-1, -1), 7), ("TOPPADDING", (0, 0), (-1, -1), 7)]))
-    story.append(guidance_table)
-    story.append(Spacer(1, 12))
-    story.append(Paragraph(str(result.get("disclaimer", "")), styles["Small"]))
-    document.build(story)
-    return buffer.getvalue()
-
-
-def run_simulation(parameters: SimulationRequest) -> SimulationResponse:
-    rng = random.Random(parameters.seed)
-    patient_count = max(1, round(parameters.patients_per_hour * parameters.hours))
-    arrivals = [index * 3600 / parameters.patients_per_hour for index in range(patient_count)]
-    camera_available = [0.0] * parameters.cameras
-    specialist_available = [0.0] * parameters.specialists
-    completion: list[float] = []
-    specialist_wait: list[float] = []
-    camera_busy = 0.0
-    specialist_busy = 0.0
-    for arrival in arrivals:
-        camera_start = min(camera_available)
-        camera_index = camera_available.index(camera_start)
-        capture_start = max(camera_start, arrival)
-        camera_end = capture_start + parameters.capture_seconds
-        camera_available[camera_index] = camera_end
-        camera_busy += parameters.capture_seconds
-        if parameters.ai_enabled:
-            ai_end = camera_end + parameters.ai_seconds + parameters.network_seconds
-            if rng.random() < parameters.referral_rate:
-                available = min(specialist_available)
-                specialist_index = specialist_available.index(available)
-                specialist_start = max(available, ai_end)
-                specialist_end = specialist_start + parameters.specialist_seconds
-                specialist_available[specialist_index] = specialist_end
-                specialist_busy += parameters.specialist_seconds
-                specialist_wait.append(specialist_start - ai_end)
-                completion.append(specialist_end)
-            else:
-                completion.append(ai_end)
-        else:
-            available = min(specialist_available)
-            specialist_index = specialist_available.index(available)
-            specialist_start = max(available, camera_end)
-            specialist_end = specialist_start + parameters.specialist_seconds
-            specialist_available[specialist_index] = specialist_end
-            specialist_busy += parameters.specialist_seconds
-            specialist_wait.append(specialist_start - camera_end)
-            completion.append(specialist_end)
-    total_seconds = parameters.hours * 3600
-    camera_utilization = min(1.0, camera_busy / max(parameters.cameras * total_seconds, 1))
-    specialist_utilization = min(1.0, specialist_busy / max(parameters.specialists * total_seconds, 1))
-    bottleneck = "Cameras" if camera_utilization > specialist_utilization + 0.08 else "Specialists" if specialist_utilization > camera_utilization + 0.08 else "Balanced"
-    return SimulationResponse(
-        implementation="Python deterministic fallback (MATLAB contract compatible)",
-        patients=patient_count,
-        average_completion_seconds=round(sum(end - start for end, start in zip(completion, arrivals)) / patient_count, 2),
-        average_specialist_wait_seconds=round(sum(specialist_wait) / len(specialist_wait), 2) if specialist_wait else 0.0,
-        throughput_per_hour=round(patient_count / parameters.hours, 2),
-        referral_rate=parameters.referral_rate,
-        camera_utilization=round(camera_utilization, 4),
-        specialist_utilization=round(specialist_utilization, 4),
-        bottleneck=bottleneck,
-        seed=parameters.seed,
-    )
+def refresh_engine() -> None:
+    """Hot-swap to a newly published model (checked at most every 10 s)."""
+    global ENGINE, MODEL_ERROR, DEPLOYMENT, _card_mtime, _last_check
+    now = time.time()
+    if now - _last_check < 10 or not DEPLOY_CARD.is_file():
+        return
+    _last_check = now
+    mtime = DEPLOY_CARD.stat().st_mtime
+    if mtime == _card_mtime:
+        return
+    with _SWAP_LOCK:
+        if mtime == _card_mtime:
+            return
+        _card_mtime = mtime
+        try:
+            ok, reason = deployment_gate(json.loads(DEPLOY_CARD.read_text(encoding="utf-8")))
+        except (OSError, json.JSONDecodeError) as error:
+            ok, reason = False, f"Unreadable model card: {error}"
+        if not ok:
+            DEPLOYMENT = {"state": "rejected", "reason": reason, "at": time.strftime("%Y-%m-%d %H:%M:%S")}
+            db.audit(DATABASE_PATH, "model.rejected", "deployment-gate", None, {"reason": reason})
+            return
+        previous = ENGINE.name if ENGINE else None
+        try:
+            new_engine = load_engine(prefer_new=True)
+        except Exception as error:  # keep serving the previous model
+            DEPLOYMENT = {"state": "failed", "reason": f"Load failed, kept {previous}: {error}"}
+            return
+        ENGINE, MODEL_ERROR = new_engine, None
+        DEPLOYMENT = {"state": "deployed", "reason": reason, "at": time.strftime("%Y-%m-%d %H:%M:%S"), "previous": previous}
+        db.audit(DATABASE_PATH, "model.deployed", "deployment-gate", None,
+                 {"model": new_engine.name, "version": new_engine.version, "previous": previous, "reason": reason})
 
 
 def load_config() -> dict[str, Any]:
@@ -229,366 +130,308 @@ def load_config() -> dict[str, Any]:
         return yaml.safe_load(stream) or {}
 
 
-def dataset_image_count() -> int:
-        """Return nominal labelled originals, counting one EyePACS image variant."""
-        eyepacs_labels = ROOT / "data" / "raw" / "eyepacs_resized" / "trainLabels.csv"
-        eyepacs_count = sum(1 for _ in eyepacs_labels.open(encoding="utf-8-sig")) - 1 if eyepacs_labels.is_file() else 0
-        suffixes = {".png", ".jpg", ".jpeg", ".webp"}
-        local_roots = [ROOT / "train_images", ROOT / "val_images", ROOT / "test_images"]
-        local_count = sum(
-            sum(1 for path in root.rglob("*") if path.is_file() and path.suffix.lower() in suffixes)
-            for root in local_roots if root.is_dir()
-        )
-        return max(0, eyepacs_count + local_count)
+def dataset_summary() -> dict[str, Any]:
+    path = ROOT / "data" / "cache" / "summary.json"
+    if path.is_file():
+        return json.loads(path.read_text(encoding="utf-8"))
+    return {}
 
 
-def build_model(name: str) -> nn.Module:
-    if name == "efficientnet_b3":
-        model = models.efficientnet_b3(weights=None)
-        model.classifier[1] = nn.Linear(model.classifier[1].in_features, 5)
-    elif name == "densenet121":
-        model = models.densenet121(weights=None)
-        model.classifier = nn.Linear(model.classifier.in_features, 5)
-    elif name == "convnext_tiny":
-        model = models.convnext_tiny(weights=None)
-        model.classifier[2] = nn.Linear(model.classifier[2].in_features, 5)
-    elif name == "resnet18":
-        model = models.resnet18(weights=None)
-        model.fc = nn.Linear(model.fc.in_features, 5)
-    else:
-        raise ValueError(f"Unsupported model architecture: {name}")
-    return model
-
-
-def load_models() -> list[tuple[str, nn.Module, float]]:
-    specs = [
-        ("efficientnet_b3", ROOT / "ensemble_results" / "efficientnet_b3.pt", 0.45),
-        ("densenet121", ROOT / "ensemble_results" / "densenet121.pt", 0.30),
-        ("convnext_tiny", ROOT / "ensemble_results" / "convnext_tiny.pt", 0.25),
-        ("resnet18", ROOT / "drNet_resnet18.pt", 1.0),
-    ]
-    ensemble: list[tuple[str, nn.Module, float]] = []
-    for name, path, weight in specs:
-        if ensemble and name == "resnet18":
-            continue
-        if not path.is_file():
-            continue
-        model = build_model(name)
-        checkpoint = torch.load(path, map_location="cpu", weights_only=False)
-        model.load_state_dict(checkpoint["model_state_dict"])
-        model.eval()
-        ensemble.append((name, model, weight))
-        if name != "resnet18" and len(ensemble) == 3:
-            break
-    if not ensemble:
-        raise RuntimeError("No trained checkpoint is available. Add a model checkpoint before starting the API.")
-    metrics_path = ROOT / "ensemble_results" / "metrics.json"
-    if len(ensemble) > 1 and metrics_path.is_file():
-        with metrics_path.open(encoding="utf-8") as stream:
-            metrics = json.load(stream)
-        individual = metrics.get("models", {})
-        ensemble_accuracy = float(metrics.get("ensemble", {}).get("accuracy", 0.0))
-        best_name, best_metrics = max(individual.items(), key=lambda item: float(item[1].get("accuracy", 0.0)), default=(None, {}))
-        best_accuracy = float(best_metrics.get("accuracy", 0.0))
-        if best_name and best_accuracy > ensemble_accuracy:
-            selected = next((item for item in ensemble if item[0] == best_name), None)
-            if selected is not None:
-                return [(selected[0], selected[1], 1.0)]
-    if len(ensemble) == 1 and ensemble[0][0] == "resnet18":
-        return ensemble
-    return ensemble
-
-
-def quality_score(image: Image.Image) -> dict[str, Any]:
-    gray = np.asarray(image.convert("L"), dtype=np.float32)
-    if gray.size == 0:
-        return {"score": 0.0, "label": "Reject", "reasons": ["The image contains no pixels."]}
-    contrast = float(np.clip(gray.std() / 64.0, 0.0, 1.0))
-    brightness = float(np.clip(1.0 - abs(float(gray.mean()) - 128.0) / 128.0, 0.0, 1.0))
-    gradient = np.abs(np.diff(gray, axis=0)).mean() + np.abs(np.diff(gray, axis=1)).mean()
-    sharpness = float(np.clip(gradient / 60.0, 0.0, 1.0))
-    score = float(np.clip(0.45 * contrast + 0.30 * sharpness + 0.25 * brightness, 0.0, 1.0))
-    if score >= 0.75:
-        label = "Good"
-    elif score >= 0.55:
-        label = "Usable"
-    elif score >= 0.35:
-        label = "Recapture"
-    else:
-        label = "Reject"
+def triage(quality: dict[str, Any], prediction: dict[str, Any], attempts: int) -> dict[str, Any]:
+    config = load_config().get("triage", {})
+    if quality["label"] in {"Reject", "Recapture"}:
+        if attempts >= int(config.get("max_recapture_attempts", 2)):
+            return {"outcome": "SPECIALIST_REVIEW", "reason": ["Quality failed after the recapture limit; a human must grade."],
+                    "requires_human_review": True}
+        return {"outcome": "RECAPTURE", "reason": quality["reasons"], "requires_human_review": False}
+    grade = prediction["grade"]
     reasons = []
-    if contrast < 0.4:
-        reasons.append("Low contrast; use even illumination.")
-    if brightness < 0.5:
-        reasons.append("Uneven or extreme illumination detected.")
-    if sharpness < 0.35:
-        reasons.append("Image detail is weak; hold the camera steady.")
-    if not reasons:
-        reasons.append("No basic quality failure was detected.")
-    return {"score": round(score, 3), "label": label, "reasons": reasons}
+    if prediction["referable"]:
+        reasons.append(f"Referable-DR probability {prediction['referable_probability']:.0%} is above the operating "
+                       f"threshold {prediction['referable_threshold']:.0%}.")
+    if grade >= REFERABLE_GRADE:
+        reasons.append(f"Predicted grade is {CLASS_NAMES[grade]} (referable).")
+    if prediction["confidence"] < float(config.get("confidence_review_threshold", 0.70)):
+        reasons.append("Calibrated confidence is below the review threshold.")
+    if len(prediction["prediction_set_grades"]) > 1:
+        reasons.append(f"Conformal set contains {len(prediction['prediction_set_grades'])} grades - the model cannot "
+                       f"single out one grade at {prediction['set_coverage']:.0%} coverage.")
+    if prediction["ensemble_disagreement"] > float(config.get("disagreement_review_threshold", 0.01)):
+        reasons.append("Augmented views disagree - prediction is unstable.")
+    if grade >= 3:
+        return {"outcome": "URGENT_REFERRAL", "reason": reasons or ["Severe or proliferative DR suspected."],
+                "requires_human_review": True}
+    if reasons:
+        return {"outcome": "SPECIALIST_REVIEW", "reason": reasons, "requires_human_review": True}
+    return {"outcome": "ROUTINE_RESCREEN", "reason": ["Image quality acceptable; no escalation rule triggered. Rescreen in 12 months."],
+            "requires_human_review": False}
 
 
+def actor(request: Request) -> str:
+    return request.headers.get("x-reviewer-name") or "anonymous"
+
+
+# --------------------------------------------------------------------------- health / meta
+@app.get("/health")
+def health() -> dict[str, Any]:
+    refresh_engine()
+    summary = dataset_summary()
+    return {
+        "status": "ok" if ENGINE else "degraded",
+        "model": ENGINE.name if ENGINE else "unavailable",
+        "model_kind": ENGINE.kind if ENGINE else None,
+        "model_version": ENGINE.version if ENGINE else None,
+        "calibrated": bool(ENGINE and ENGINE.calibrated),
+        "models_loaded": len(ENGINE.members) if ENGINE else 0,
+        "device": DEVICE.type,
+        "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None,
+        "dataset_images": summary.get("usable", 0),
+        "error": MODEL_ERROR,
+        "deployment": DEPLOYMENT,
+    }
+
+
+@app.get("/api/v1/model/card")
+def model_card() -> dict[str, Any]:
+    refresh_engine()
+    if ENGINE and ENGINE.card:
+        return {"available": True, **ENGINE.card}
+    legacy = ROOT / "ensemble_results" / "metrics.json"
+    return {"available": False, "model": ENGINE.name if ENGINE else None,
+            "legacy_metrics": json.loads(legacy.read_text()) if legacy.is_file() else None,
+            "message": "RetinaGrade-B3 has not finished training; showing the legacy ensemble."}
+
+
+@app.get("/api/v1/dataset")
+def dataset() -> dict[str, Any]:
+    return dataset_summary()
+
+
+@app.get("/api/v1/config")
+def config() -> dict[str, Any]:
+    return load_config()
+
+
+# --------------------------------------------------------------------------- screening
+@app.post("/api/v1/images/quality")
 async def image_quality(image: UploadFile = File(...)) -> dict[str, Any]:
+    return quality_score(await _read_image(image))
+
+
+async def _read_image(image: UploadFile) -> Image.Image:
     content = await image.read(MAX_UPLOAD_BYTES + 1)
     if len(content) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="Image is larger than 12 MB.")
     try:
-        source = Image.open(io.BytesIO(content)).convert("RGB")
+        return Image.open(io.BytesIO(content)).convert("RGB")
     except (UnidentifiedImageError, OSError) as error:
-        raise HTTPException(status_code=400, detail="The uploaded file is not a readable image.") from error
-    return quality_score(source)
-
-
-def encode_image(image: Image.Image) -> str:
-    buffer = io.BytesIO()
-    image.save(buffer, format="PNG")
-    return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
-
-
-def gradcam_layer(model: nn.Module, name: str) -> nn.Module:
-    if name == "resnet18":
-        return model.layer4[-1]
-    if name == "densenet121":
-        return model.features[-1]
-    if name == "efficientnet_b3":
-        return model.features[-1]
-    return model.features[-1]
-
-
-def gradcam_overlay(image: Image.Image, models_loaded: list[tuple[str, nn.Module, float]], grade: int) -> dict[str, Any]:
-    preprocess = transforms.Compose([
-        transforms.Resize((224, 224)),
-        transforms.ToTensor(),
-        transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
-    ])
-    image = apply_clahe(image)
-    model_name, model, _ = models_loaded[0]
-    activations: list[torch.Tensor] = []
-    gradients: list[torch.Tensor] = []
-    layer = gradcam_layer(model, model_name)
-    forward_handle = layer.register_forward_hook(lambda _, __, output: activations.append(output))
-    backward_handle = layer.register_full_backward_hook(lambda _, __, grad_output: gradients.append(grad_output[0]))
-    try:
-        tensor = preprocess(image).unsqueeze(0)
-        model.zero_grad(set_to_none=True)
-        logits = model(tensor)
-        logits[0, grade].backward()
-        if not activations or not gradients or activations[0].ndim != 4:
-            raise RuntimeError("The selected checkpoint did not expose a convolutional feature map.")
-        activation = activations[0].detach()
-        gradient = gradients[0].detach()
-        weights = gradient.mean(dim=(2, 3), keepdim=True)
-        cam = torch.relu((weights * activation).sum(dim=1, keepdim=True))
-        cam = torch.nn.functional.interpolate(cam, size=image.size[::-1], mode="bilinear", align_corners=False)[0, 0].numpy()
-        cam -= cam.min()
-        cam /= max(float(cam.max()), 1e-8)
-    finally:
-        forward_handle.remove()
-        backward_handle.remove()
-    rgb = np.asarray(image.convert("RGB"), dtype=np.float32)
-    gray = np.dot(rgb[..., :3], [0.299, 0.587, 0.114])
-    gray_rgb = np.repeat(gray[..., None], 3, axis=2)
-    tone_maps = {
-        "grayscale": np.repeat((cam * 255).astype(np.uint8)[..., None], 3, axis=2),
-        "amber": np.stack([np.full_like(cam, 255), cam * 190 + 45, np.zeros_like(cam) + 35], axis=2),
-        "plasma": np.stack([cam * 255, np.clip(160 - cam * 100, 25, 160), 255 - cam * 210], axis=2),
-    }
-    overlays: dict[str, str] = {}
-    for tone, heat_rgb in tone_maps.items():
-        base = gray_rgb if tone == "grayscale" else rgb
-        alpha = (0.16 + 0.56 * cam)[..., None]
-        overlays[tone] = encode_image(Image.fromarray(np.clip(base * (1 - alpha) + heat_rgb * alpha, 0, 255).astype(np.uint8)))
-    threshold = cam >= 0.65
-    attention_percent = round(float(threshold.mean()) * 100, 1)
-    ys, xs = np.where(threshold)
-    focus_region = None
-    if len(xs):
-        focus_region = {"left": round(float(xs.min() / image.width), 3), "top": round(float(ys.min() / image.height), 3), "right": round(float(xs.max() / image.width), 3), "bottom": round(float(ys.max() / image.height), 3)}
-    return {
-        "heatmap": overlays["amber"],
-        "variants": overlays,
-        "method": f"Grad-CAM on {model_name} target layer for {CLASS_NAMES[grade]}.",
-        "attention_percent": attention_percent,
-        "focus_region": focus_region,
-        "target_class": CLASS_NAMES[grade],
-        "target_layer": f"{model_name} feature layer",
-        "activation_strength": round(float(cam.mean()), 3),
-        "focus_summary": (
-            f"The strongest activation covers {attention_percent:.1f}% of the image"
-            + (f", concentrated between {focus_region['left']:.0%}-{focus_region['right']:.0%} horizontally and "
-               f"{focus_region['top']:.0%}-{focus_region['bottom']:.0%} vertically."
-               if focus_region else ".")
-        ),
-        "interpretation": "The map shows image regions that most influenced the selected class score. It may reflect vessels, illumination, borders, or retinal structures; it does not identify a confirmed lesion or establish a cause.",
-        "limitations": "Grad-CAM has coarse spatial resolution and is model evidence, not a segmentation mask, clinical measurement, or diagnosis.",
-    }
-
-
-def triage(quality: dict[str, Any], grade: int | None, confidence: float, entropy: float, attempts: int) -> TriageDecision:
-    config = load_config().get("triage", {})
-    if quality["label"] in {"Reject", "Recapture"}:
-        if attempts >= int(config.get("max_recapture_attempts", 2)):
-            return TriageDecision(outcome="SPECIALIST_REVIEW", reason=["Quality failed after the configured recapture limit."], requires_human_review=True)
-        return TriageDecision(outcome="RECAPTURE", reason=quality["reasons"], requires_human_review=False)
-    reasons = []
-    if grade is not None and grade >= 2:
-        reasons.append("The predicted grade is referable (Level 2 or above).")
-    if confidence < float(config.get("confidence_review_threshold", 0.70)):
-        reasons.append("Calibrated confidence is below the research review threshold.")
-    if entropy > float(config.get("entropy_review_threshold", 1.0)):
-        reasons.append("Predictive entropy indicates substantial uncertainty.")
-    if grade is not None and grade >= 3:
-        return TriageDecision(outcome="URGENT_REFERRAL", reason=reasons or ["High-severity grade requires priority review."], requires_human_review=True)
-    if reasons:
-        return TriageDecision(outcome="SPECIALIST_REVIEW", reason=reasons, requires_human_review=True)
-    return TriageDecision(outcome="ROUTINE_RESCREEN", reason=["Quality is acceptable and no configured escalation rule was triggered."], requires_human_review=False)
-
-
-def classify(image: Image.Image, models_loaded: list[tuple[str, nn.Module, float]]) -> dict[str, Any]:
-    preprocess = transforms.Compose([
-        transforms.Resize((224, 224)),
-        transforms.ToTensor(),
-        transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
-    ])
-    image = apply_clahe(image)
-    tensor = preprocess(image).unsqueeze(0)
-    model_probabilities = []
-    model_names = []
-    with torch.inference_mode():
-        for name, model, _ in models_loaded:
-            model_probabilities.append(torch.softmax(model(tensor), dim=1)[0])
-            model_names.append(name)
-    weights = torch.tensor([weight for _, _, weight in models_loaded], dtype=torch.float32)
-    weights = weights / weights.sum()
-    probabilities = torch.stack(model_probabilities)
-    ensemble = (probabilities * weights[:, None]).sum(dim=0)
-    ensemble = ensemble / ensemble.sum().clamp_min(1e-8)
-    grade = int(ensemble.argmax().item())
-    confidence = float(ensemble[grade])
-    entropy = float(-(ensemble * ensemble.clamp_min(1e-8).log()).sum())
-    disagreement = float(probabilities.var(dim=0).mean()) if len(model_probabilities) > 1 else 0.0
-    return {
-        "grade": grade,
-        "label": CLASS_NAMES[grade],
-        "confidence": confidence,
-        "entropy": entropy,
-        "ensemble_disagreement": disagreement,
-        "probabilities": [{"label": label, "value": float(value)} for label, value in zip(CLASS_NAMES, ensemble)],
-        "models": model_names,
-    }
-
-
-app = FastAPI(title="Diabetic Retinopathy Research API", version="1.0.0")
-app.add_api_route("/api/v1/images/quality", image_quality, methods=["POST"])
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        origin.strip()
-        for origin in os.getenv(
-            "ALLOWED_ORIGINS",
-            "http://localhost:5173,http://127.0.0.1:5173,"
-            "https://dr-screening-dheepu-jith-taran.netlify.app",
-        ).split(",")
-        if origin.strip()
-    ],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-try:
-    MODELS = load_models()
-    MODEL_ERROR = None
-except (FileNotFoundError, RuntimeError, KeyError) as error:
-    MODELS = []
-    MODEL_ERROR = str(error)
-
-
-@app.get("/health", response_model=HealthResponse)
-def health() -> HealthResponse:
-    return HealthResponse(
-        status="ok" if MODELS else "degraded",
-        model="Weighted ensemble" if len(MODELS) > 1 else (MODELS[0][0] if MODELS else "unavailable"),
-        models_loaded=len(MODELS),
-        device="cuda" if torch.cuda.is_available() else "cpu",
-        dataset_images=dataset_image_count(),
-        research_status={
-            "quality_model": "heuristic baseline; trained model pending",
-            "lesion_segmentation": "not available without IDRiD/FGADR checkpoints",
-            "calibration": "temperature scaling artifact pending",
-            "simulation": "Python deterministic fallback active; MATLAB/Simulink optional",
-        },
-    )
-
-
-@app.get("/api/v1/simulation/status")
-def simulation_status() -> dict[str, Any]:
-    matlab = shutil.which("matlab")
-    return {
-        "active_implementation": "matlab" if matlab else "python",
-        "matlab_available": bool(matlab),
-        "simulink_available": False,
-        "message": "MATLAB executable detected; configure engine bridge." if matlab else "MATLAB unavailable; deterministic Python fallback is active.",
-    }
-
-
-@app.post("/api/v1/simulation/run", response_model=SimulationResponse)
-def simulation(parameters: SimulationRequest) -> SimulationResponse:
-    result = run_simulation(parameters)
-    save_simulation(DATABASE_PATH, result.model_dump())
-    return result
-
-
-@app.get("/api/v1/screenings")
-def screenings(limit: int = 50) -> list[dict[str, Any]]:
-    return list_screenings(DATABASE_PATH, max(1, min(limit, 100)))
-
-
-@app.post("/api/v1/reports/pdf")
-def report_pdf(request: ReportRequest) -> Response:
-    try:
-        pdf = build_report_pdf(request)
-    except (KeyError, ValueError, TypeError) as error:
-        raise HTTPException(status_code=400, detail=f"Could not build report: {error}") from error
-    return Response(
-        content=pdf,
-        media_type="application/pdf",
-        headers={"Content-Disposition": 'attachment; filename="diabetic-retinopathy-screening-report.pdf"'},
-    )
+        raise HTTPException(status_code=400, detail="The uploaded file is not a readable fundus image.") from error
 
 
 @app.post("/api/v1/screenings/analyze")
 async def analyze(
+    request: Request,
     image: UploadFile = File(...),
     capture_mode: str = Form("fundus"),
     recapture_attempts: int = Form(0),
+    patient_ref: str = Form(""),
+    eye: str = Form(""),
 ) -> dict[str, Any]:
     if capture_mode != "fundus":
-        raise HTTPException(status_code=400, detail="Only fundus images are accepted for diagnostic screening.")
-    content = await image.read(MAX_UPLOAD_BYTES + 1)
-    if len(content) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="Image is larger than 12 MB.")
-    try:
-        source = Image.open(io.BytesIO(content)).convert("RGB")
-    except (UnidentifiedImageError, OSError) as error:
-        raise HTTPException(status_code=400, detail="The uploaded file is not a readable fundus image.") from error
-    quality = quality_score(source)
-    if not MODELS:
+        raise HTTPException(status_code=400, detail="Only fundus images are accepted.")
+    source = await _read_image(image)
+    refresh_engine()
+    engine = ENGINE  # pin one model for the whole request (hot-swap safe)
+    if engine is None:
         raise HTTPException(status_code=503, detail=MODEL_ERROR or "No model is available.")
+    quality = quality_score(source)
     started = time.perf_counter()
-    prediction = classify(source, MODELS)
-    inference_ms = round((time.perf_counter() - started) * 1000, 2)
-    decision = triage(quality, prediction["grade"], prediction["confidence"], prediction["entropy"], recapture_attempts)
+    base, tensor = prepare(engine, source)
+    prediction = classify(engine, tensor)
+    inference_ms = round((time.perf_counter() - started) * 1000, 1)
+    decision = triage(quality, prediction, recapture_attempts)
     try:
-        explainability = gradcam_overlay(source, MODELS, prediction["grade"])
+        explainability = gradcam(engine, base, tensor, prediction["grade"])
     except (RuntimeError, ValueError) as error:
-        raise HTTPException(status_code=500, detail=f"Grad-CAM generation failed: {error}") from error
+        raise HTTPException(status_code=500, detail=f"Grad-CAM failed: {error}") from error
+    reads, priority = required_reads(decision["outcome"], prediction)
+    screening_id = str(uuid4())
     response = {
-        "id": str(uuid4()),
-        "quality": quality,
-        "prediction": prediction,
-        "triage": decision.model_dump(),
-        "inference_ms": inference_ms,
-        "explainability": explainability,
-        "disclaimer": "Research decision-support prototype; not an autonomous diagnosis or replacement for ophthalmologist assessment.",
+        "id": screening_id, "quality": quality, "prediction": prediction, "triage": decision,
+        "inference_ms": inference_ms, "explainability": explainability,
+        "model": {"name": engine.name, "kind": engine.kind, "version": engine.version, "calibrated": engine.calibrated},
+        "workflow": {"required_reads": reads, "priority": priority, "status": "recapture" if reads == 0 else "awaiting_review"},
+        "patient_ref": patient_ref.strip()[:64], "eye": eye if eye in {"OD", "OS"} else "",
+        "disclaimer": "Decision-support output. Not an autonomous diagnosis; a qualified clinician must confirm every result.",
     }
-    save_screening(DATABASE_PATH, response["id"], image.filename or "unnamed-image", response)
+    stored = {k: v for k, v in response.items() if k != "explainability"}
+    # Keep the base image + transparent overlay so later readers can grade the
+    # actual fundus and toggle the evidence layer; drop the derived variants.
+    stored["explainability"] = {k: v for k, v in explainability.items() if k != "variants"}
+    db.save_screening(DATABASE_PATH, screening_id, image.filename or "unnamed-image", stored, required_reads=reads,
+                      priority=priority, patient_ref=response["patient_ref"], eye=response["eye"])
+    db.audit(DATABASE_PATH, "screening.created", actor(request), screening_id,
+             {"model": engine.name, "grade": prediction["grade"], "outcome": decision["outcome"], "quality": quality["label"]})
     return response
+
+
+@app.get("/api/v1/screenings")
+def screenings(limit: int = 50, status: str | None = None) -> list[dict[str, Any]]:
+    return db.list_screenings(DATABASE_PATH, max(1, min(limit, 500)), status)
+
+
+@app.get("/api/v1/screenings/{screening_id}")
+def screening_detail(screening_id: str) -> dict[str, Any]:
+    case = db.get_screening(DATABASE_PATH, screening_id)
+    if case is None:
+        raise HTTPException(status_code=404, detail="Screening not found.")
+    return case
+
+
+class ReviewRequest(BaseModel):
+    reviewer_id: str = Field(min_length=1, max_length=64)
+    reviewer_name: str = Field(min_length=1, max_length=80)
+    role: str = Field(default="Ophthalmologist", max_length=40)
+    grade: int = Field(ge=0, le=4)
+    image_gradable: bool = True
+    notes: str = Field(default="", max_length=2000)
+    adjudication: bool = False
+
+
+@app.post("/api/v1/screenings/{screening_id}/reviews")
+def submit_review(screening_id: str, body: ReviewRequest) -> dict[str, Any]:
+    case = db.get_screening(DATABASE_PATH, screening_id)
+    if case is None:
+        raise HTTPException(status_code=404, detail="Screening not found.")
+    if body.adjudication and not can_adjudicate(body.role):
+        raise HTTPException(status_code=403, detail=f"Adjudication requires a senior role (Ophthalmologist, Retina specialist or Senior grader); '{body.role}' cannot adjudicate.")
+    if body.adjudication and case["status"] != "adjudication":
+        raise HTTPException(status_code=409, detail="This case does not require adjudication.")
+    if case["status"] == "finalised":
+        raise HTTPException(status_code=409, detail="Case is already finalised.")
+    if case["status"] == "adjudication" and not body.adjudication:
+        raise HTTPException(status_code=409, detail="Readers disagreed; this case now needs an adjudication read.")
+    db.upsert_reviewer(DATABASE_PATH, body.reviewer_id, body.reviewer_name, body.role)
+    db.add_review(DATABASE_PATH, screening_id, {
+        "reviewer_id": body.reviewer_id, "reviewer_name": body.reviewer_name, "role": body.role, "grade": body.grade,
+        "referable": int(body.grade >= REFERABLE_GRADE), "agrees_with_ai": int(body.grade == case["ai_grade"]),
+        "image_gradable": int(body.image_gradable), "is_adjudication": int(body.adjudication), "notes": body.notes.strip(),
+    })
+    updated = db.get_screening(DATABASE_PATH, screening_id)
+    status, final_grade, explanation = resolve(updated["reviews"], updated["required_reads"])
+    db.set_status(DATABASE_PATH, screening_id, status, final_grade)
+    db.audit(DATABASE_PATH, "review.adjudicated" if body.adjudication else "review.submitted", body.reviewer_name, screening_id,
+             {"grade": body.grade, "gradable": body.image_gradable, "status": status, "final_grade": final_grade})
+    if status == "finalised":
+        db.audit(DATABASE_PATH, "case.finalised", "consensus-engine", screening_id, {"final_grade": final_grade, "why": explanation})
+    return {**db.get_screening(DATABASE_PATH, screening_id), "explanation": explanation}
+
+
+@app.get("/api/v1/reviewers")
+def reviewers() -> list[dict[str, Any]]:
+    return db.list_reviewers(DATABASE_PATH)
+
+
+@app.get("/api/v1/stats")
+def stats() -> dict[str, Any]:
+    return {**db.screening_stats(DATABASE_PATH), "agreement": agreement(db.all_reviews(DATABASE_PATH))}
+
+
+@app.get("/api/v1/audit")
+def audit_log(limit: int = 100) -> list[dict[str, Any]]:
+    return db.recent_audit(DATABASE_PATH, max(1, min(limit, 500)))
+
+
+class ReportRequest(BaseModel):
+    result: dict[str, Any]
+    context: dict[str, str] = Field(default_factory=dict)
+    reviews: list[dict[str, Any]] = Field(default_factory=list)
+
+
+@app.post("/api/v1/reports/pdf")
+def report_pdf(body: ReportRequest) -> Response:
+    try:
+        pdf = build_report_pdf(body.result, body.context, body.reviews)
+    except (KeyError, ValueError, TypeError) as error:
+        raise HTTPException(status_code=400, detail=f"Could not build report: {error}") from error
+    return Response(content=pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": 'attachment; filename="dr-screening-report.pdf"'})
+
+
+# --------------------------------------------------------------------------- training control
+def _read_status() -> dict[str, Any]:
+    path = RUN_DIR / "status.json"
+    if not path.is_file():
+        return {"phase": "not_started", "run": RUN_NAME}
+    try:
+        status = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return {"phase": "unknown", "run": RUN_NAME}
+    age = time.time() - float(status.get("heartbeat", 0))
+    status["heartbeat_age_seconds"] = round(age)
+    if status.get("phase") in {"training", "validating"} and age > 240:
+        status["phase"] = "interrupted"  # process died without a graceful pause
+    status["checkpoint_available"] = (RUN_DIR / "last.pt").is_file()
+    return status
+
+
+@app.get("/api/v1/training/status")
+def training_status() -> dict[str, Any]:
+    return _read_status()
+
+
+def _local_only(request: Request) -> None:
+    host = request.client.host if request.client else ""
+    if host not in {"127.0.0.1", "::1", "localhost"}:
+        raise HTTPException(status_code=403, detail="Training control is only available from the training machine.")
+
+
+@app.post("/api/v1/training/pause")
+def training_pause(request: Request) -> dict[str, Any]:
+    _local_only(request)
+    status = _read_status()
+    if status.get("phase") not in {"training", "validating"}:
+        raise HTTPException(status_code=409, detail="Training is not running.")
+    RUN_DIR.mkdir(parents=True, exist_ok=True)
+    (RUN_DIR / "PAUSE").touch()
+    db.audit(DATABASE_PATH, "training.pause_requested", actor(request), None, {"run": RUN_NAME})
+    return {"ok": True, "message": "Pause requested; the trainer will checkpoint after the current step."}
+
+
+@app.post("/api/v1/training/resume")
+def training_resume(request: Request) -> dict[str, Any]:
+    _local_only(request)
+    status = _read_status()
+    if status.get("phase") in {"training", "validating", "calibrating"}:
+        raise HTTPException(status_code=409, detail="Training is already running.")
+    if status.get("phase") == "complete":
+        raise HTTPException(status_code=409, detail="Training already complete.")
+    RUN_DIR.mkdir(parents=True, exist_ok=True)
+    python = os.getenv("TRAINING_PYTHON") or ("py" if sys.platform == "win32" else sys.executable)
+    args = [python] + (["-3.12"] if python == "py" else []) + ["-m", "dr_pipeline.train", "--run", RUN_NAME]
+    flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    log = open(RUN_DIR / "train.log", "a", encoding="utf-8")
+    process = subprocess.Popen(args, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, creationflags=flags,
+                               env={**os.environ, "PYTHONUNBUFFERED": "1"})
+    db.audit(DATABASE_PATH, "training.resumed", actor(request), None, {"run": RUN_NAME, "pid": process.pid})
+    return {"ok": True, "pid": process.pid, "message": "Training resumed from the last checkpoint."}
+
+
+# --------------------------------------------------------------------------- simulation
+@app.get("/api/v1/simulation/status")
+def simulation_status() -> dict[str, Any]:
+    return matlab_status()
+
+
+@app.post("/api/v1/simulation/run")
+def simulation(parameters: SimulationRequest, engine: str = "auto") -> dict[str, Any]:
+    result = None
+    if engine in {"auto", "matlab"} and matlab_status()["engine_available"]:
+        native = run_matlab(parameters)
+        if native:
+            result = {**run_simulation(parameters), "matlab": native,
+                      "implementation": "MATLAB Engine (native) with Python DES cross-check"}
+    if result is None:
+        result = run_simulation(parameters)
+    db.save_simulation(DATABASE_PATH, result)
+    return result

@@ -1,0 +1,302 @@
+{
+  "model": "RetinaGrade-B3",
+  "version": "2026.11.30",
+  "architecture": "RetinaGrade-B3 (EfficientNet-B3 + CBAM + GeM, dual nominal/ordinal heads)",
+  "intended_use": "Decision support for diabetic retinopathy screening of colour fundus photographs, under qualified clinician oversight. Not an autonomous diagnostic device.",
+  "classes": [
+    "No DR",
+    "Mild NPDR",
+    "Moderate NPDR",
+    "Severe NPDR",
+    "Proliferative DR"
+  ],
+  "training": {
+    "train": 32599,
+    "val": 2989,
+    "train_grade_counts": {
+      "0": 23222,
+      "1": 2417,
+      "2": 5249,
+      "3": 872,
+      "4": 839
+    },
+    "class_weights": [
+      0.3008,
+      0.9323,
+      0.6326,
+      1.5521,
+      1.5823
+    ]
+  },
+  "args": {
+    "run": "retinagrade_b3",
+    "epochs": 16,
+    "batch_size": 16,
+    "accum": 2,
+    "lr": 0.0002,
+    "weight_decay": 0.0001,
+    "ema": 0.999,
+    "workers": 3,
+    "checkpoint_every": 300,
+    "patience": 5,
+    "max_train": 0,
+    "fresh": false,
+    "seed": 42
+  },
+  "best_val_during_training": {
+    "n": 2989,
+    "accuracy": 0.8093007694881231,
+    "qwk": 0.7815549484265909,
+    "qwk_ordinal": 0.7938381695337187,
+    "f1_macro": 0.60208790405556,
+    "referable_auc": 0.9220325007116152,
+    "referable_sensitivity": 0.7418879056047197,
+    "referable_specificity": 0.9545651233232367,
+    "per_class_recall": [
+      0.9241927936359382,
+      0.25287356321839083,
+      0.5948616600790514,
+      0.5,
+      0.6756756756756757
+    ],
+    "confusion_matrix": [
+      [
+        1975,
+        82,
+        76,
+        0,
+        4
+      ],
+      [
+        102,
+        44,
+        27,
+        0,
+        1
+      ],
+      [
+        117,
+        46,
+        301,
+        33,
+        9
+      ],
+      [
+        6,
+        0,
+        38,
+        49,
+        5
+      ],
+      [
+        1,
+        2,
+        13,
+        8,
+        50
+      ]
+    ],
+    "epoch": 14,
+    "step": 14252,
+    "train_loss": 1.0266153776645661
+  },
+  "calibration": {
+    "temperature": 0.675578236579895,
+    "referable_threshold": 0.08543737232685089,
+    "conformal_qhat": 0.8335157632827759,
+    "conformal_alpha": 0.1,
+    "tta": "horizontal flip",
+    "calib_sizes": [
+      1418,
+      1416
+    ]
+  },
+  "evaluation": {
+    "val": {
+      "n": 2989,
+      "accuracy": 0.8113081298093008,
+      "qwk": 0.7770514686385717,
+      "qwk_ordinal": 0.798205716114353,
+      "f1_macro": 0.6047157994423267,
+      "referable_auc": 0.9236803845657998,
+      "referable_sensitivity": 0.7359882005899705,
+      "referable_specificity": 0.9554305495456512,
+      "per_class_recall": [
+        0.9279363593823117,
+        0.27586206896551724,
+        0.5810276679841897,
+        0.5102040816326531,
+        0.6756756756756757
+      ],
+      "confusion_matrix": [
+        [
+          1983,
+          73,
+          76,
+          0,
+          5
+        ],
+        [
+          98,
+          48,
+          26,
+          1,
+          1
+        ],
+        [
+          123,
+          49,
+          294,
+          30,
+          10
+        ],
+        [
+          6,
+          0,
+          35,
+          50,
+          7
+        ],
+        [
+          1,
+          2,
+          13,
+          8,
+          50
+        ]
+      ],
+      "referable_sensitivity_at_op": 0.8967551622418879,
+      "referable_specificity_at_op": 0.796192124621376,
+      "conformal_coverage": 0.8882569421211107,
+      "conformal_avg_set_size": 1.3094680495148878,
+      "ece": 0.017173325110135883,
+      "ece_uncalibrated": 0.12970476949761325
+    },
+    "test": {
+      "n": 366,
+      "accuracy": 0.8333333333333334,
+      "qwk": 0.9157264563665669,
+      "qwk_ordinal": 0.917170719664239,
+      "f1_macro": 0.6490348271733231,
+      "referable_auc": 0.9754247282695312,
+      "referable_sensitivity": 0.8905109489051095,
+      "referable_specificity": 0.9563318777292577,
+      "per_class_recall": [
+        0.9798994974874372,
+        0.6666666666666666,
+        0.7701149425287356,
+        0.23529411764705882,
+        0.5757575757575758
+      ],
+      "confusion_matrix": [
+        [
+          195,
+          4,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          20,
+          10,
+          0,
+          0
+        ],
+        [
+          1,
+          13,
+          67,
+          3,
+          3
+        ],
+        [
+          0,
+          0,
+          11,
+          4,
+          2
+        ],
+        [
+          0,
+          1,
+          7,
+          6,
+          19
+        ]
+      ],
+      "referable_sensitivity_at_op": 0.9708029197080292,
+      "referable_specificity_at_op": 0.9344978165938864,
+      "conformal_coverage": 0.8879781420765027,
+      "conformal_avg_set_size": 1.1612021857923498,
+      "ece": 0.0699131723310127,
+      "ece_uncalibrated": 0.07714333788293308
+    },
+    "calib_b": {
+      "n": 1416,
+      "accuracy": 0.8149717514124294,
+      "qwk": 0.8089969016989813,
+      "qwk_ordinal": 0.831664555696287,
+      "f1_macro": 0.5596614028177321,
+      "referable_auc": 0.9473925319552192,
+      "referable_sensitivity": 0.8327759197324415,
+      "referable_specificity": 0.9597135183527306,
+      "per_class_recall": [
+        0.930898321816387,
+        0.22115384615384615,
+        0.6796536796536796,
+        0.4090909090909091,
+        0.5416666666666666
+      ],
+      "confusion_matrix": [
+        [
+          943,
+          45,
+          23,
+          0,
+          2
+        ],
+        [
+          60,
+          23,
+          21,
+          0,
+          0
+        ],
+        [
+          28,
+          17,
+          157,
+          23,
+          6
+        ],
+        [
+          2,
+          0,
+          21,
+          18,
+          3
+        ],
+        [
+          1,
+          1,
+          6,
+          3,
+          13
+        ]
+      ],
+      "referable_sensitivity_at_op": 0.9297658862876255,
+      "referable_specificity_at_op": 0.7905102954341987,
+      "conformal_coverage": 0.9018361581920904,
+      "conformal_avg_set_size": 1.3177966101694916,
+      "ece": 0.03138980429388033,
+      "ece_uncalibrated": 0.1424802432289231
+    }
+  },
+  "limitations": [
+    "Trained on EyePACS (resized Kaggle mirror) and APTOS 2019; external validity for other cameras/populations is not established.",
+    "EyePACS labels contain known grader noise; per-grade accuracy for Mild NPDR is the least reliable.",
+    "The APTOS test split shares acquisition conditions with APTOS training images.",
+    "Does not detect non-DR pathology (glaucoma, AMD, vein occlusion) and must not be used to rule them out."
+  ]
+}
