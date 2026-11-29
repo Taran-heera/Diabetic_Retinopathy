@@ -19,6 +19,8 @@ COPY backend ./backend
 COPY dr_pipeline ./dr_pipeline
 COPY configs ./configs
 COPY drNet_resnet18.pt ./drNet_resnet18.pt
+# Calibrated RetinaGrade-B3 deployment (weights + model card); the API prefers it over the legacy model.
+COPY models/retinagrade_b3.pt models/retinagrade_b3_card.json ./models/
 
 # The SQLite store lives in /app/data; hosts such as Hugging Face run as a non-root user.
 RUN mkdir -p /app/data && chmod -R 777 /app/data

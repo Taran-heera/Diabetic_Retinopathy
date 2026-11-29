@@ -204,20 +204,21 @@ def gradcam(engine: Engine, base: Image.Image, tensor: torch.Tensor, grade: int)
     layer, layer_name = _cam_layer(engine, name, model)
     store: dict[str, torch.Tensor] = {}
 
+    # Only the CAM layer's gradient is needed, so the backbone runs without autograd and graph
+    # tracking starts at the hooked layer. Identical CAM, a fraction of the memory (fits 512 MB hosts).
     def forward_hook(_, __, output):
-        output.retain_grad()
-        store["act"] = output
+        act = output.detach().requires_grad_(True)
+        store["act"] = act
+        torch.set_grad_enabled(True)
+        return act
 
     handle = layer.register_forward_hook(forward_hook)
     try:
-        with torch.enable_grad():
-            x = tensor.to(DEVICE).requires_grad_(False)
-            output = model(x)
+        with torch.no_grad():
+            output = model(tensor.to(DEVICE))
             logits = output[0] if isinstance(output, tuple) else output
-            model.zero_grad(set_to_none=True)
-            logits[0, grade].backward()
-        act = store["act"]
-        grad = act.grad
+            act = store["act"]
+            (grad,) = torch.autograd.grad(logits[0, grade], act)
         weights = grad.mean(dim=(2, 3), keepdim=True)
         cam = torch.relu((weights * act).sum(1, keepdim=True)).detach()
     finally:
