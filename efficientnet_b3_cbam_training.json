@@ -1,0 +1,108 @@
+{
+  "device": "cuda",
+  "gpu": "NVIDIA GeForce RTX 4050 Laptop GPU",
+  "vram_gib": 6.0,
+  "architecture": "CLAHE -> EfficientNet-B3 -> CBAM -> GAP -> Dense",
+  "dataset": {
+    "nominal_records": 38056,
+    "training_records": 30423,
+    "validation_records": 7633,
+    "corrupt_removed": 0,
+    "patient_level_split": true
+  },
+  "training": {
+    "phase1_epochs": 2,
+    "phase2_epochs": 2,
+    "batch_size": 16,
+    "phase1_lr": 0.001,
+    "phase2_lr": 1e-05,
+    "dropout": 0.3,
+    "mixed_precision": "FP16"
+  },
+  "training_seconds": 2084.84,
+  "training_minutes": 34.75,
+  "best_metrics": {
+    "accuracy": 0.0906589807415171,
+    "precision_macro": 0.3158812454691324,
+    "recall_macro": 0.4242289369982134,
+    "f1_macro": 0.1260957637634962,
+    "auc_macro_ovr": 0.7210354412612103,
+    "confusion_matrix": [
+      [
+        3,
+        4551,
+        73,
+        564,
+        297
+      ],
+      [
+        0,
+        414,
+        7,
+        59,
+        35
+      ],
+      [
+        0,
+        603,
+        24,
+        407,
+        209
+      ],
+      [
+        0,
+        34,
+        0,
+        129,
+        37
+      ],
+      [
+        0,
+        17,
+        3,
+        45,
+        122
+      ]
+    ],
+    "per_class_accuracy": [
+      0.0005466472303206997,
+      0.8038834951456311,
+      0.019308125502815767,
+      0.645,
+      0.6524064171122995
+    ],
+    "per_class_precision": [
+      1.0,
+      0.07367859049652963,
+      0.22429906542056074,
+      0.10714285714285714,
+      0.1742857142857143
+    ],
+    "per_class_recall": [
+      0.0005466472303206997,
+      0.8038834951456311,
+      0.019308125502815767,
+      0.645,
+      0.6524064171122995
+    ],
+    "per_class_f1": [
+      0.001092697140775815,
+      0.1349853276817737,
+      0.035555555555555556,
+      0.18376068376068377,
+      0.2750845546786922
+    ],
+    "per_class_support": [
+      5488,
+      515,
+      1243,
+      200,
+      187
+    ]
+  },
+  "best_hyperparameters": {
+    "optimizer": "AdamW",
+    "focal_gamma": 2.0,
+    "weight_decay": 0.0001
+  }
+}
