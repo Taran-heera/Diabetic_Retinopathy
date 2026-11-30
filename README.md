@@ -42,6 +42,8 @@ Do not count augmented images as new original images, and do not claim 25,000 im
   priority queue, dual reads) with an automatic AI-vs-no-AI counterfactual; MATLAB
   `simulation/main_simulation.m` implements the same contract and is called natively via the
   MATLAB Engine API when installed. `build_screening_simulink.m` generates a SimEvents model.
+  See [simulation/README.md](simulation/README.md) for MATLAB setup, tests, the
+  MATLAB-vs-Python cross-check and the staffing sweep (`run('simulation/run_all.m')`).
 
 ## Run locally
 

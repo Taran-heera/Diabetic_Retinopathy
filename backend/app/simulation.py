@@ -16,6 +16,8 @@ import heapq
 import math
 import random
 import shutil
+import threading
+from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -190,26 +192,51 @@ def matlab_status() -> dict[str, Any]:
             "engine_available": engine, "simulink_available": engine, "message": message}
 
 
+_MATLAB_ENGINE = None
+_MATLAB_LOCK = threading.Lock()
+
+
+def _matlab_engine():
+    """Start MATLAB once (15-30 s) and reuse it; reconnect if it died."""
+    global _MATLAB_ENGINE
+    import matlab.engine  # type: ignore
+    if _MATLAB_ENGINE is not None:
+        try:
+            _MATLAB_ENGINE.eval("1;", nargout=0)
+            return _MATLAB_ENGINE
+        except Exception:
+            _MATLAB_ENGINE = None
+    shared = matlab.engine.find_matlab()  # reuse a desktop session after matlab.engine.shareEngine
+    eng = matlab.engine.connect_matlab(shared[0]) if shared else matlab.engine.start_matlab("-nodesktop")
+    eng.addpath(str(Path(__file__).resolve().parents[2] / "simulation"), nargout=0)
+    _MATLAB_ENGINE = eng
+    return eng
+
+
 def run_matlab(p: SimulationRequest) -> dict[str, Any] | None:
     """Run simulation/main_simulation.m through the MATLAB Engine if available."""
     try:
-        import matlab.engine  # type: ignore
+        import matlab.engine  # type: ignore  # noqa: F401
     except Exception:
         return None
-    from pathlib import Path
-    eng = matlab.engine.start_matlab()
-    try:
-        eng.addpath(str(Path(__file__).resolve().parents[2] / "simulation"), nargout=0)
-        params = {
-            "patientsPerHour": float(p.patients_per_hour), "hours": float(p.hours), "cameras": float(p.cameras),
-            "specialists": float(p.specialists), "captureSeconds": float(p.capture_seconds), "aiEnabled": bool(p.ai_enabled),
-            "aiSeconds": float(p.ai_seconds), "specialistSeconds": float(p.specialist_seconds),
-            "networkSeconds": float(p.network_seconds), "referralRate": float(p.referral_rate),
-            "urgentRate": float(p.urgent_rate), "recaptureRate": float(p.recapture_rate),
-            "dualReadRate": float(p.dual_read_rate), "auditRate": float(p.audit_rate),
-            "serviceCV": float(p.service_cv), "seed": float(p.seed),
-        }
-        result = eng.main_simulation(params, nargout=1)
-        return {k: (float(v) if isinstance(v, (int, float)) else str(v)) for k, v in dict(result).items()}
-    finally:
-        eng.quit()
+    params = {
+        "patientsPerHour": float(p.patients_per_hour), "hours": float(p.hours), "cameras": float(p.cameras),
+        "specialists": float(p.specialists), "captureSeconds": float(p.capture_seconds), "aiEnabled": bool(p.ai_enabled),
+        "aiSeconds": float(p.ai_seconds), "specialistSeconds": float(p.specialist_seconds),
+        "networkSeconds": float(p.network_seconds), "referralRate": float(p.referral_rate),
+        "urgentRate": float(p.urgent_rate), "recaptureRate": float(p.recapture_rate),
+        "dualReadRate": float(p.dual_read_rate), "auditRate": float(p.audit_rate),
+        "serviceCV": float(p.service_cv), "seed": float(p.seed),
+    }
+    with _MATLAB_LOCK:
+        result = _matlab_engine().main_simulation(params, nargout=1)
+
+    def plain(v: Any) -> Any:
+        if isinstance(v, (bool, int, float, str)):
+            return v
+        try:  # matlab.double / matlab.logical 1x1 arrays
+            return plain(v[0][0])
+        except Exception:
+            return str(v)
+
+    return {k: plain(v) for k, v in dict(result).items()}
