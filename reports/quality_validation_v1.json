@@ -1,0 +1,104 @@
+{
+  "n_images": 300,
+  "original": {
+    "flagged_rate": 0.0,
+    "counts": {
+      "Good": 248,
+      "Usable": 52,
+      "Recapture": 0,
+      "Reject": 0
+    }
+  },
+  "degraded": {
+    "defocus/mild": {
+      "flagged_rate": 0.056666666666666664,
+      "counts": {
+        "Good": 0,
+        "Usable": 283,
+        "Recapture": 17,
+        "Reject": 0
+      }
+    },
+    "defocus/severe": {
+      "flagged_rate": 0.1,
+      "counts": {
+        "Good": 0,
+        "Usable": 270,
+        "Recapture": 30,
+        "Reject": 0
+      }
+    },
+    "underexposed/mild": {
+      "flagged_rate": 0.25666666666666665,
+      "counts": {
+        "Good": 0,
+        "Usable": 223,
+        "Recapture": 77,
+        "Reject": 0
+      }
+    },
+    "underexposed/severe": {
+      "flagged_rate": 1.0,
+      "counts": {
+        "Good": 0,
+        "Usable": 0,
+        "Recapture": 275,
+        "Reject": 25
+      }
+    },
+    "overexposed/mild": {
+      "flagged_rate": 0.0,
+      "counts": {
+        "Good": 296,
+        "Usable": 4,
+        "Recapture": 0,
+        "Reject": 0
+      }
+    },
+    "overexposed/severe": {
+      "flagged_rate": 0.0,
+      "counts": {
+        "Good": 138,
+        "Usable": 162,
+        "Recapture": 0,
+        "Reject": 0
+      }
+    },
+    "off_centre/mild": {
+      "flagged_rate": 0.0,
+      "counts": {
+        "Good": 237,
+        "Usable": 63,
+        "Recapture": 0,
+        "Reject": 0
+      }
+    },
+    "off_centre/severe": {
+      "flagged_rate": 0.006666666666666667,
+      "counts": {
+        "Good": 191,
+        "Usable": 107,
+        "Recapture": 2,
+        "Reject": 0
+      }
+    },
+    "haze/mild": {
+      "flagged_rate": 0.01,
+      "counts": {
+        "Good": 58,
+        "Usable": 239,
+        "Recapture": 3,
+        "Reject": 0
+      }
+    },
+    "haze/severe": {
+      "flagged_rate": 0.013333333333333334,
+      "counts": {
+        "Good": 20,
+        "Usable": 276,
+        "Recapture": 4,
+        "Reject": 0
+      }
+    }
+  }
+}

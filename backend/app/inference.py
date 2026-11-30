@@ -125,19 +125,24 @@ def classify(engine: Engine, tensor: torch.Tensor) -> dict[str, Any]:
     if engine.kind == "retinagrade":
         _, model, _ = engine.members[0]
         views = torch.cat([tensor, torch.flip(tensor, [3]), torch.flip(tensor, [2])])
-        logits, ord_logits = model(views)
+        fmap = model.feature_map(views)
+        logits, ord_logits = model.heads(fmap)
+        pooled = model.pool(fmap).flatten(1).float()[:2].mean(0).cpu()  # same TTA as calibrated
         temperature = float(engine.calibration.get("temperature", 1.0))
         view_probs = torch.softmax(logits.float() / temperature, 1).cpu()
         probs = torch.softmax(logits[:2].float().mean(0) / temperature, 0).cpu()  # TTA as calibrated
         severity = float(severity_index(ord_logits[:2].mean(0, keepdim=True))[0])
+        dme = _dme(engine.calibration.get("dme_head"), pooled)
     else:
+        dme = None
         rows = [torch.softmax(m(tensor), 1)[0].cpu() for _, m, _ in engine.members]
         weights = torch.tensor([w for *_, w in engine.members])
         weights = weights / weights.sum()
         view_probs = torch.stack(rows)
         probs = (view_probs * weights[:, None]).sum(0)
     probs = probs / probs.sum()
-    grade = int(probs.argmax())
+    bias = engine.calibration.get("grade_bias")
+    grade = int((probs.clamp_min(1e-12).log() + torch.tensor(bias)).argmax()) if bias else int(probs.argmax())
     entropy = float(-(probs * probs.clamp_min(1e-8).log()).sum())
     disagreement = float(view_probs.var(0).mean()) if len(view_probs) > 1 else 0.0
     referable_probability = float(probs[REFERABLE_GRADE:].sum())
@@ -161,12 +166,28 @@ def classify(engine: Engine, tensor: torch.Tensor) -> dict[str, Any]:
         "probabilities": [{"label": CLASS_NAMES[k], "code": GRADE_CODES[k], "value": float(probs[k])} for k in range(5)],
         "severity_index": severity,
         "referable_probability": referable_probability, "referable_threshold": referable_threshold,
-        "referable": referable_probability >= referable_threshold,
+        "referable": referable_probability >= referable_threshold or bool(dme and dme["flag"]),
+        "referable_dr": referable_probability >= referable_threshold,
+        "dme": dme,
         "prediction_set": [CLASS_NAMES[k] for k in prediction_set], "prediction_set_grades": prediction_set,
         "set_coverage": 1 - float(engine.calibration.get("conformal_alpha", 0.1)),
         "set_guaranteed": qhat is not None, "calibrated": engine.calibrated,
         "models": [name for name, *_ in engine.members],
     }
+
+
+def _dme(head: dict[str, Any] | None, pooled: torch.Tensor) -> dict[str, Any] | None:
+    """Diabetic macular oedema flag from the frozen RetinaGrade features (decision layer v2)."""
+    if not head:
+        return None
+    if "_tensors" not in head:  # cache tensors on first use
+        head["_tensors"] = tuple(torch.tensor(head[k], dtype=torch.float32) for k in ("mean", "std", "coef"))
+    mean, std, coef = head["_tensors"]
+    probability = float(torch.sigmoid(((pooled - mean) / std) @ coef + head["intercept"]))
+    return {"probability": probability, "threshold": float(head["threshold"]),
+            "flag": probability >= float(head["threshold"]),
+            "label": "Possible macular oedema" if probability >= float(head["threshold"]) else "No macular oedema detected",
+            "note": "Screening flag from fundus appearance (exudates near the macula); confirm with OCT."}
 
 
 # --------------------------------------------------------------------------- explain

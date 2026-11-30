@@ -146,9 +146,13 @@ def triage(quality: dict[str, Any], prediction: dict[str, Any], attempts: int) -
         return {"outcome": "RECAPTURE", "reason": quality["reasons"], "requires_human_review": False}
     grade = prediction["grade"]
     reasons = []
-    if prediction["referable"]:
+    if prediction.get("referable_dr", prediction["referable"]):
         reasons.append(f"Referable-DR probability {prediction['referable_probability']:.0%} is above the operating "
                        f"threshold {prediction['referable_threshold']:.0%}.")
+    dme = prediction.get("dme")
+    if dme and dme["flag"]:
+        reasons.append(f"Possible diabetic macular oedema (probability {dme['probability']:.0%}, threshold "
+                       f"{dme['threshold']:.0%}) - refer for OCT.")
     if grade >= REFERABLE_GRADE:
         reasons.append(f"Predicted grade is {CLASS_NAMES[grade]} (referable).")
     if prediction["confidence"] < float(config.get("confidence_review_threshold", 0.70)):

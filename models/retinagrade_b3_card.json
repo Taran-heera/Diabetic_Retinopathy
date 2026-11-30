@@ -1,6 +1,6 @@
 {
   "model": "RetinaGrade-B3",
-  "version": "2026.11.30",
+  "version": "2026.12.01-v2",
   "architecture": "RetinaGrade-B3 (EfficientNet-B3 + CBAM + GeM, dual nominal/ordinal heads)",
   "intended_use": "Decision support for diabetic retinopathy screening of colour fundus photographs, under qualified clinician oversight. Not an autonomous diagnostic device.",
   "classes": [
@@ -102,31 +102,70 @@
   },
   "calibration": {
     "temperature": 0.675578236579895,
-    "referable_threshold": 0.08543737232685089,
-    "conformal_qhat": 0.8335157632827759,
-    "conformal_alpha": 0.1,
     "tta": "horizontal flip",
     "calib_sizes": [
       1418,
       1416
-    ]
+    ],
+    "referable_threshold": 0.08009050786495209,
+    "referable_threshold_rule": "95% lower confidence bound on calibration sensitivity >= 90%",
+    "conformal_qhat": 0.895429790019989,
+    "conformal_alpha": 0.08,
+    "conformal_nominal_coverage": 0.9,
+    "grade_bias": null,
+    "grade_bias_selection": {
+      "calib_b_macro_f1_gain": -0.007746359101784894,
+      "calib_b_qwk_change": 0.0029818407277788506,
+      "adopted": false
+    },
+    "decision_layer": "v2",
+    "previous": {
+      "referable_threshold": 0.08543737232685089,
+      "conformal_qhat": 0.8335157632827759,
+      "conformal_alpha": 0.1
+    }
   },
   "evaluation": {
     "val": {
       "n": 2989,
       "accuracy": 0.8113081298093008,
       "qwk": 0.7770514686385717,
-      "qwk_ordinal": 0.798205716114353,
       "f1_macro": 0.6047157994423267,
+      "within_one_grade": 0.9203747072599532,
       "referable_auc": 0.9236803845657998,
-      "referable_sensitivity": 0.7359882005899705,
-      "referable_specificity": 0.9554305495456512,
+      "referable_sensitivity": 0.9011799410029498,
+      "referable_specificity": 0.7814798788403289,
+      "referral_rate": 0.3733690197390432,
+      "conformal_coverage": 0.9160254265640683,
+      "conformal_avg_set_size": 1.5125460020073602,
+      "ece": 0.017173325110135883,
       "per_class_recall": [
         0.9279363593823117,
         0.27586206896551724,
         0.5810276679841897,
         0.5102040816326531,
         0.6756756756756757
+      ],
+      "per_class_n": [
+        2137,
+        174,
+        506,
+        98,
+        74
+      ],
+      "per_class_referred": [
+        0.19606925596630792,
+        0.4942528735632184,
+        0.8715415019762845,
+        0.9795918367346939,
+        1.0
+      ],
+      "per_class_in_set": [
+        0.9803462798315395,
+        0.6436781609195402,
+        0.8023715415019763,
+        0.7244897959183674,
+        0.7297297297297297
       ],
       "confusion_matrix": [
         [
@@ -165,28 +204,73 @@
           50
         ]
       ],
-      "referable_sensitivity_at_op": 0.8967551622418879,
-      "referable_specificity_at_op": 0.796192124621376,
-      "conformal_coverage": 0.8882569421211107,
-      "conformal_avg_set_size": 1.3094680495148878,
-      "ece": 0.017173325110135883,
-      "ece_uncalibrated": 0.12970476949761325
+      "ci95": {
+        "accuracy": [
+          0.7969220475075276,
+          0.8253596520575444
+        ],
+        "qwk": [
+          0.7507408761053748,
+          0.8010281085181702
+        ],
+        "referable_auc": [
+          0.9090899998735008,
+          0.9367949252753971
+        ],
+        "referable_sensitivity": [
+          0.8772170329670329,
+          0.9224951066652864
+        ],
+        "referable_specificity": [
+          0.7637139105794614,
+          0.7979267204231679
+        ],
+        "conformal_coverage": [
+          0.9056540649046504,
+          0.9257276681164269
+        ]
+      }
     },
     "test": {
       "n": 366,
       "accuracy": 0.8333333333333334,
       "qwk": 0.9157264563665669,
-      "qwk_ordinal": 0.917170719664239,
       "f1_macro": 0.6490348271733231,
+      "within_one_grade": 0.9672131147540983,
       "referable_auc": 0.9754247282695312,
-      "referable_sensitivity": 0.8905109489051095,
-      "referable_specificity": 0.9563318777292577,
+      "referable_sensitivity": 0.9708029197080292,
+      "referable_specificity": 0.9344978165938864,
+      "referral_rate": 0.40437158469945356,
+      "conformal_coverage": 0.9153005464480874,
+      "conformal_avg_set_size": 1.2513661202185793,
+      "ece": 0.0699131723310127,
       "per_class_recall": [
         0.9798994974874372,
         0.6666666666666666,
         0.7701149425287356,
         0.23529411764705882,
         0.5757575757575758
+      ],
+      "per_class_n": [
+        199,
+        30,
+        87,
+        17,
+        33
+      ],
+      "per_class_referred": [
+        0.0,
+        0.5,
+        0.9540229885057471,
+        1.0,
+        1.0
+      ],
+      "per_class_in_set": [
+        0.9899497487437185,
+        0.9,
+        0.8850574712643678,
+        0.6470588235294118,
+        0.696969696969697
       ],
       "confusion_matrix": [
         [
@@ -225,78 +309,633 @@
           19
         ]
       ],
-      "referable_sensitivity_at_op": 0.9708029197080292,
-      "referable_specificity_at_op": 0.9344978165938864,
-      "conformal_coverage": 0.8879781420765027,
-      "conformal_avg_set_size": 1.1612021857923498,
-      "ece": 0.0699131723310127,
-      "ece_uncalibrated": 0.07714333788293308
-    },
-    "calib_b": {
-      "n": 1416,
-      "accuracy": 0.8149717514124294,
-      "qwk": 0.8089969016989813,
-      "qwk_ordinal": 0.831664555696287,
-      "f1_macro": 0.5596614028177321,
-      "referable_auc": 0.9473925319552192,
-      "referable_sensitivity": 0.8327759197324415,
-      "referable_specificity": 0.9597135183527306,
+      "ci95": {
+        "accuracy": [
+          0.7950819672131147,
+          0.8688524590163934
+        ],
+        "qwk": [
+          0.8881779276513406,
+          0.9401562657327145
+        ],
+        "referable_auc": [
+          0.9520456413396695,
+          0.9923835696154233
+        ],
+        "referable_sensitivity": [
+          0.9403948799051103,
+          0.9931972789115646
+        ],
+        "referable_specificity": [
+          0.9017820550351289,
+          0.9653679653679653
+        ],
+        "conformal_coverage": [
+          0.8879781420765027,
+          0.9426229508196722
+        ]
+      }
+    }
+  },
+  "limitations": [
+    "Trained on EyePACS and APTOS 2019. Externally validated on IDRiD (India) and Messidor-2 (France) only; performance on other cameras and populations is not established.",
+    "Prediction-set coverage is calibrated on EyePACS/APTOS and falls below the nominal 90% on external data.",
+    "The DME detector was trained on 413 IDRiD images; treat it as a screening flag, not a measurement of macular thickness (OCT remains the reference standard).",
+    "Severe NPDR is the least reliable grade; most errors place it in an adjacent referable grade.",
+    "Does not detect non-DR pathology (glaucoma, AMD, vein occlusion) and must not be used to rule them out."
+  ],
+  "dme_detector": {
+    "intercept": 0.27005428075790405,
+    "threshold": 0.5151553750038147,
+    "C": 0.003,
+    "cv_auc": 0.9332208177726707,
+    "trained_on": "IDRiD training set (n=413, DME risk >= 1 positive: 236)"
+  },
+  "evaluation_v1": {
+    "val": {
+      "n": 2989,
+      "accuracy": 0.8113081298093008,
+      "qwk": 0.7770514686385717,
+      "f1_macro": 0.6047157994423267,
+      "within_one_grade": 0.9203747072599532,
+      "referable_auc": 0.9236803845657998,
+      "referable_sensitivity": 0.8967551622418879,
+      "referable_specificity": 0.796192124621376,
+      "referral_rate": 0.36099029775844765,
+      "conformal_coverage": 0.8882569421211107,
+      "conformal_avg_set_size": 1.3094680495148878,
+      "ece": 0.017173325110135883,
       "per_class_recall": [
-        0.930898321816387,
-        0.22115384615384615,
-        0.6796536796536796,
-        0.4090909090909091,
-        0.5416666666666666
+        0.9279363593823117,
+        0.27586206896551724,
+        0.5810276679841897,
+        0.5102040816326531,
+        0.6756756756756757
+      ],
+      "per_class_n": [
+        2137,
+        174,
+        506,
+        98,
+        74
+      ],
+      "per_class_referred": [
+        0.18109499298081422,
+        0.4827586206896552,
+        0.8675889328063241,
+        0.9795918367346939,
+        0.9864864864864865
+      ],
+      "per_class_in_set": [
+        0.9714553111839027,
+        0.4942528735632184,
+        0.7509881422924901,
+        0.6224489795918368,
+        0.7027027027027027
       ],
       "confusion_matrix": [
         [
-          943,
-          45,
-          23,
+          1983,
+          73,
+          76,
           0,
-          2
+          5
         ],
         [
-          60,
-          23,
-          21,
+          98,
+          48,
+          26,
+          1,
+          1
+        ],
+        [
+          123,
+          49,
+          294,
+          30,
+          10
+        ],
+        [
+          6,
+          0,
+          35,
+          50,
+          7
+        ],
+        [
+          1,
+          2,
+          13,
+          8,
+          50
+        ]
+      ],
+      "ci95": {
+        "accuracy": [
+          0.7969220475075276,
+          0.8253596520575444
+        ],
+        "qwk": [
+          0.7507408761053748,
+          0.8010281085181702
+        ],
+        "referable_auc": [
+          0.9090899998735008,
+          0.9367949252753971
+        ],
+        "referable_sensitivity": [
+          0.8725925925925926,
+          0.9181579565690542
+        ],
+        "referable_specificity": [
+          0.7789290768287926,
+          0.8123097650369887
+        ],
+        "conformal_coverage": [
+          0.876881900301104,
+          0.8992974238875878
+        ]
+      }
+    },
+    "test": {
+      "n": 366,
+      "accuracy": 0.8333333333333334,
+      "qwk": 0.9157264563665669,
+      "f1_macro": 0.6490348271733231,
+      "within_one_grade": 0.9672131147540983,
+      "referable_auc": 0.9754247282695312,
+      "referable_sensitivity": 0.9708029197080292,
+      "referable_specificity": 0.9344978165938864,
+      "referral_rate": 0.40437158469945356,
+      "conformal_coverage": 0.8879781420765027,
+      "conformal_avg_set_size": 1.1612021857923498,
+      "ece": 0.0699131723310127,
+      "per_class_recall": [
+        0.9798994974874372,
+        0.6666666666666666,
+        0.7701149425287356,
+        0.23529411764705882,
+        0.5757575757575758
+      ],
+      "per_class_n": [
+        199,
+        30,
+        87,
+        17,
+        33
+      ],
+      "per_class_referred": [
+        0.0,
+        0.5,
+        0.9540229885057471,
+        1.0,
+        1.0
+      ],
+      "per_class_in_set": [
+        0.9899497487437185,
+        0.8333333333333334,
+        0.8505747126436781,
+        0.5294117647058824,
+        0.6060606060606061
+      ],
+      "confusion_matrix": [
+        [
+          195,
+          4,
+          0,
           0,
           0
         ],
         [
-          28,
-          17,
-          157,
-          23,
-          6
+          0,
+          20,
+          10,
+          0,
+          0
         ],
         [
-          2,
-          0,
-          21,
-          18,
+          1,
+          13,
+          67,
+          3,
           3
         ],
         [
+          0,
+          0,
+          11,
+          4,
+          2
+        ],
+        [
+          0,
           1,
-          1,
+          7,
           6,
-          3,
-          13
+          19
         ]
       ],
-      "referable_sensitivity_at_op": 0.9297658862876255,
-      "referable_specificity_at_op": 0.7905102954341987,
-      "conformal_coverage": 0.9018361581920904,
-      "conformal_avg_set_size": 1.3177966101694916,
-      "ece": 0.03138980429388033,
-      "ece_uncalibrated": 0.1424802432289231
+      "ci95": {
+        "accuracy": [
+          0.7950819672131147,
+          0.8688524590163934
+        ],
+        "qwk": [
+          0.8881779276513406,
+          0.9401562657327145
+        ],
+        "referable_auc": [
+          0.9520456413396695,
+          0.9923835696154233
+        ],
+        "referable_sensitivity": [
+          0.9403948799051103,
+          0.9931972789115646
+        ],
+        "referable_specificity": [
+          0.9017820550351289,
+          0.9653679653679653
+        ],
+        "conformal_coverage": [
+          0.855191256830601,
+          0.9180327868852459
+        ]
+      }
     }
   },
-  "limitations": [
-    "Trained on EyePACS (resized Kaggle mirror) and APTOS 2019; external validity for other cameras/populations is not established.",
-    "EyePACS labels contain known grader noise; per-grade accuracy for Mild NPDR is the least reliable.",
-    "The APTOS test split shares acquisition conditions with APTOS training images.",
-    "Does not detect non-DR pathology (glaucoma, AMD, vein occlusion) and must not be used to rule them out."
-  ]
+  "external_validation": {
+    "idrid": {
+      "n": 516,
+      "accuracy": 0.6027131782945736,
+      "qwk": 0.829614181438999,
+      "f1_macro": 0.5505173636750031,
+      "within_one_grade": 0.9437984496124031,
+      "referable_auc": 0.94913296652176,
+      "referable_sensitivity": 0.9411764705882353,
+      "referable_specificity": 0.7046632124352331,
+      "referral_rate": 0.6996124031007752,
+      "conformal_coverage": 0.7732558139534884,
+      "conformal_avg_set_size": 1.563953488372093,
+      "ece": 0.2060164981341177,
+      "per_class_recall": [
+        0.6666666666666666,
+        0.6,
+        0.6845238095238095,
+        0.3333333333333333,
+        0.6129032258064516
+      ],
+      "per_class_n": [
+        168,
+        25,
+        168,
+        93,
+        62
+      ],
+      "per_class_referred": [
+        0.2857142857142857,
+        0.36,
+        0.8928571428571429,
+        0.989247311827957,
+        1.0
+      ],
+      "per_class_in_set": [
+        0.7738095238095238,
+        0.84,
+        0.8452380952380952,
+        0.6129032258064516,
+        0.7903225806451613
+      ],
+      "confusion_matrix": [
+        [
+          112,
+          45,
+          10,
+          0,
+          1
+        ],
+        [
+          8,
+          15,
+          2,
+          0,
+          0
+        ],
+        [
+          5,
+          32,
+          115,
+          14,
+          2
+        ],
+        [
+          0,
+          2,
+          52,
+          31,
+          8
+        ],
+        [
+          0,
+          0,
+          9,
+          15,
+          38
+        ]
+      ],
+      "ci95": {
+        "accuracy": [
+          0.560077519379845,
+          0.6453488372093024
+        ],
+        "qwk": [
+          0.7963562722600415,
+          0.8598256301453592
+        ],
+        "referable_auc": [
+          0.9287241224156909,
+          0.9667150921767337
+        ],
+        "referable_sensitivity": [
+          0.9141011191908898,
+          0.9645182700542392
+        ],
+        "referable_specificity": [
+          0.6397589089680797,
+          0.7675812769291029
+        ],
+        "conformal_coverage": [
+          0.7364341085271318,
+          0.8062499999999997
+        ]
+      }
+    },
+    "idrid_test": {
+      "n": 103,
+      "accuracy": 0.46601941747572817,
+      "qwk": 0.7401078105287304,
+      "f1_macro": 0.4586809361425729,
+      "within_one_grade": 0.8932038834951457,
+      "referable_auc": 0.921073717948718,
+      "referable_sensitivity": 0.90625,
+      "referable_specificity": 0.5384615384615384,
+      "referral_rate": 0.7378640776699029,
+      "conformal_coverage": 0.6699029126213593,
+      "conformal_avg_set_size": 1.6601941747572815,
+      "ece": 0.3227960643837753,
+      "per_class_recall": [
+        0.38235294117647056,
+        0.6,
+        0.59375,
+        0.21052631578947367,
+        0.6923076923076923
+      ],
+      "per_class_n": [
+        34,
+        5,
+        32,
+        19,
+        13
+      ],
+      "per_class_referred": [
+        0.5,
+        0.2,
+        0.84375,
+        0.9473684210526315,
+        1.0
+      ],
+      "per_class_in_set": [
+        0.5588235294117647,
+        0.8,
+        0.75,
+        0.5789473684210527,
+        0.8461538461538461
+      ],
+      "confusion_matrix": [
+        [
+          13,
+          16,
+          5,
+          0,
+          0
+        ],
+        [
+          2,
+          3,
+          0,
+          0,
+          0
+        ],
+        [
+          2,
+          7,
+          19,
+          3,
+          1
+        ],
+        [
+          0,
+          1,
+          14,
+          4,
+          0
+        ],
+        [
+          0,
+          0,
+          2,
+          2,
+          9
+        ]
+      ],
+      "dme_prevalence": 0.5631067961165048,
+      "dme_auc": 0.9409961685823754,
+      "dme_sensitivity": 0.8448275862068966,
+      "dme_specificity": 0.9111111111111111,
+      "clinical_referable_prevalence": 0.6213592233009708,
+      "clinical_referable_sensitivity_dr_only": 0.90625,
+      "clinical_referable_sensitivity": 0.90625,
+      "clinical_referable_specificity": 0.5384615384615384,
+      "clinical_referral_rate": 0.7378640776699029,
+      "ci95": {
+        "accuracy": [
+          0.36893203883495146,
+          0.5631067961165048
+        ],
+        "qwk": [
+          0.6416789946499968,
+          0.8165544784260254
+        ],
+        "referable_auc": [
+          0.862006948297271,
+          0.9669622737679385
+        ],
+        "referable_sensitivity": [
+          0.8235294117647058,
+          0.9692307692307692
+        ],
+        "referable_specificity": [
+          0.38773864384463463,
+          0.6904761904761905
+        ],
+        "conformal_coverage": [
+          0.5728155339805825,
+          0.7572815533980582
+        ],
+        "dme_auc": [
+          0.8897722585777843,
+          0.9795673076923077
+        ],
+        "dme_sensitivity": [
+          0.75,
+          0.9298245614035088
+        ],
+        "dme_specificity": [
+          0.8222222222222222,
+          0.9795918367346939
+        ],
+        "clinical_referable_sensitivity": [
+          0.8235294117647058,
+          0.9692307692307692
+        ],
+        "clinical_referable_specificity": [
+          0.38773864384463463,
+          0.6904761904761905
+        ]
+      }
+    },
+    "messidor2": {
+      "n": 1744,
+      "accuracy": 0.7385321100917431,
+      "qwk": 0.7913571945661723,
+      "f1_macro": 0.5778863682134276,
+      "within_one_grade": 0.9461009174311926,
+      "referable_auc": 0.9493708333970914,
+      "referable_sensitivity": 0.9299781181619255,
+      "referable_specificity": 0.7847707847707848,
+      "referral_rate": 0.4025229357798165,
+      "conformal_coverage": 0.8526376146788991,
+      "conformal_avg_set_size": 1.378440366972477,
+      "ece": 0.10754036418068298,
+      "per_class_recall": [
+        0.9537856440511308,
+        0.15555555555555556,
+        0.6714697406340058,
+        0.24,
+        0.7142857142857143
+      ],
+      "per_class_n": [
+        1017,
+        270,
+        347,
+        75,
+        35
+      ],
+      "per_class_referred": [
+        0.16322517207472959,
+        0.4111111111111111,
+        0.9077809798270894,
+        1.0,
+        1.0
+      ],
+      "per_class_in_set": [
+        0.9891838741396264,
+        0.3925925925925926,
+        0.8703170028818443,
+        0.5866666666666667,
+        0.8285714285714286
+      ],
+      "confusion_matrix": [
+        [
+          970,
+          21,
+          26,
+          0,
+          0
+        ],
+        [
+          203,
+          42,
+          24,
+          0,
+          1
+        ],
+        [
+          59,
+          52,
+          233,
+          1,
+          2
+        ],
+        [
+          0,
+          1,
+          54,
+          18,
+          2
+        ],
+        [
+          0,
+          0,
+          5,
+          5,
+          25
+        ]
+      ],
+      "dme_prevalence": 0.08658256880733944,
+      "dme_auc": 0.9135248167687275,
+      "dme_sensitivity": 0.8278145695364238,
+      "dme_specificity": 0.903954802259887,
+      "clinical_referable_prevalence": 0.2666284403669725,
+      "clinical_referable_sensitivity_dr_only": 0.9290322580645162,
+      "clinical_referable_sensitivity": 0.9311827956989247,
+      "clinical_referable_specificity": 0.7881157154026583,
+      "clinical_referral_rate": 0.4036697247706422,
+      "ci95": {
+        "accuracy": [
+          0.7178899082568807,
+          0.7586009174311926
+        ],
+        "qwk": [
+          0.7638861191641675,
+          0.8153219769456028
+        ],
+        "referable_auc": [
+          0.9358563822987686,
+          0.9612837969708375
+        ],
+        "referable_sensitivity": [
+          0.9057416971237883,
+          0.9519460355527104
+        ],
+        "referable_specificity": [
+          0.7622370623771744,
+          0.8070329378858024
+        ],
+        "conformal_coverage": [
+          0.8371559633027523,
+          0.8687069954128439
+        ],
+        "dme_auc": [
+          0.8798066029283413,
+          0.9434339161113038
+        ],
+        "dme_sensitivity": [
+          0.7672912897389507,
+          0.8857190795781399
+        ],
+        "dme_specificity": [
+          0.8895805780827615,
+          0.9175606173446813
+        ],
+        "clinical_referable_sensitivity": [
+          0.906814393939394,
+          0.9526759915944314
+        ],
+        "clinical_referable_specificity": [
+          0.7660708107778094,
+          0.810583840448292
+        ]
+      }
+    }
+  }
 }

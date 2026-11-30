@@ -1,0 +1,113 @@
+{
+  "n_images": 300,
+  "original": {
+    "flagged_rate": 0.03,
+    "counts": {
+      "Good": 289,
+      "Usable": 2,
+      "Recapture": 9,
+      "Reject": 0
+    }
+  },
+  "degraded": {
+    "defocus/mild": {
+      "flagged_rate": 0.97,
+      "counts": {
+        "Good": 8,
+        "Usable": 1,
+        "Recapture": 283,
+        "Reject": 8
+      }
+    },
+    "defocus/severe": {
+      "flagged_rate": 0.9933333333333333,
+      "counts": {
+        "Good": 0,
+        "Usable": 2,
+        "Recapture": 291,
+        "Reject": 7
+      }
+    },
+    "underexposed/mild": {
+      "flagged_rate": 0.19333333333333333,
+      "counts": {
+        "Good": 241,
+        "Usable": 1,
+        "Recapture": 58,
+        "Reject": 0
+      }
+    },
+    "underexposed/severe": {
+      "flagged_rate": 1.0,
+      "counts": {
+        "Good": 0,
+        "Usable": 0,
+        "Recapture": 265,
+        "Reject": 35
+      }
+    },
+    "overexposed/mild": {
+      "flagged_rate": 0.84,
+      "counts": {
+        "Good": 48,
+        "Usable": 0,
+        "Recapture": 244,
+        "Reject": 8
+      }
+    },
+    "overexposed/severe": {
+      "flagged_rate": 1.0,
+      "counts": {
+        "Good": 0,
+        "Usable": 0,
+        "Recapture": 2,
+        "Reject": 298
+      }
+    },
+    "off_centre/mild": {
+      "flagged_rate": 1.0,
+      "counts": {
+        "Good": 0,
+        "Usable": 0,
+        "Recapture": 292,
+        "Reject": 8
+      }
+    },
+    "off_centre/severe": {
+      "flagged_rate": 1.0,
+      "counts": {
+        "Good": 0,
+        "Usable": 0,
+        "Recapture": 291,
+        "Reject": 9
+      }
+    },
+    "haze/mild": {
+      "flagged_rate": 1.0,
+      "counts": {
+        "Good": 0,
+        "Usable": 0,
+        "Recapture": 300,
+        "Reject": 0
+      }
+    },
+    "haze/severe": {
+      "flagged_rate": 1.0,
+      "counts": {
+        "Good": 0,
+        "Usable": 0,
+        "Recapture": 197,
+        "Reject": 103
+      }
+    }
+  },
+  "eyepacs_real": {
+    "flagged_rate": 0.06,
+    "counts": {
+      "Good": 273,
+      "Usable": 9,
+      "Recapture": 16,
+      "Reject": 2
+    }
+  }
+}

@@ -19,3 +19,8 @@ simulation/*.slx
 eyepacs_ensemble/*.pt
 eyepacs_fast_hybrid/*.pt
 efficientnet_b3_cbam_focal.pt
+simulation/results/
+simulation/slprj/
+simulation/*.slxc
+# v1 model kept locally for rollback (same file is in git history)
+models/backup_v1/
