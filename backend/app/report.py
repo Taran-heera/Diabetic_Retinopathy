@@ -72,11 +72,15 @@ def build_report_pdf(result: dict[str, Any], context: dict[str, str], reviews: l
     rows = [
         [P("AI grade", "CellB"), P(prediction.get("label", "-")), P(f"{float(prediction.get('confidence', 0)) * 100:.1f}% calibrated confidence")],
         [P("Plausible grades", "CellB"), P(set_text), P(f"{float(prediction.get('set_coverage', 0.9)) * 100:.0f}% conformal coverage")],
-        [P("Referable DR", "CellB"), P("Yes" if prediction.get("referable") else "No"),
+        [P("Referable DR", "CellB"), P("Yes" if prediction.get("referable_dr", prediction.get("referable")) else "No"),
          P(f"P = {float(prediction.get('referable_probability', 0)) * 100:.1f}% (threshold {float(prediction.get('referable_threshold', 0.5)) * 100:.0f}%)")],
         [P("Image quality", "CellB"), P(quality.get("label", "-")), P(f"{float(quality.get('score', 0)) * 100:.0f}/100")],
         [P("Pathway", "CellB"), P(str(triage.get("outcome", "-")).replace("_", " ").title()), P("Clinician confirmation required")],
     ]
+    dme = prediction.get("dme")
+    if dme:
+        rows.insert(3, [P("Macular oedema", "CellB"), P(dme.get("label", "-")),
+                        P(f"P = {float(dme['probability']) * 100:.1f}% (threshold {float(dme['threshold']) * 100:.0f}%); confirm with OCT")])
     if prediction.get("severity_index") is not None:
         rows.insert(1, [P("Severity index", "CellB"), P(f"{float(prediction['severity_index']):.2f} / 4.00"), P("Ordinal head (continuous)")])
     story.append(_table(rows, [38 * mm, 52 * mm, 86 * mm]))

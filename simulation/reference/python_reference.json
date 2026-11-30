@@ -1,0 +1,142 @@
+{
+  "seeds": 200,
+  "metrics": [
+    "patients",
+    "averageCompletionSeconds",
+    "averageSpecialistWaitSeconds",
+    "urgentWaitSeconds",
+    "readsPerPatient",
+    "recaptures",
+    "cameraUtilization",
+    "specialistUtilization"
+  ],
+  "scenarios": {
+    "default": {
+      "parameters": {},
+      "mean": {
+        "patients": 96.32,
+        "averageCompletionSeconds": 256.608,
+        "averageSpecialistWaitSeconds": 193.014,
+        "urgentWaitSeconds": 293.38599999999997,
+        "readsPerPatient": 0.371855,
+        "recaptures": 8.075,
+        "cameraUtilization": 0.2153735,
+        "specialistUtilization": 0.2961055
+      },
+      "std": {
+        "patients": 10.290142621746279,
+        "averageCompletionSeconds": 32.68774970695478,
+        "averageSpecialistWaitSeconds": 76.51614868147263,
+        "urgentWaitSeconds": 78.92984865717928,
+        "readsPerPatient": 0.06814139876852143,
+        "recaptures": 3.4582034142414697,
+        "cameraUtilization": 0.025309329476355426,
+        "specialistUtilization": 0.06405462037752267
+      }
+    },
+    "busy_two_graders": {
+      "parameters": {
+        "patientsPerHour": 20,
+        "specialists": 2
+      },
+      "mean": {
+        "patients": 161.24,
+        "averageCompletionSeconds": 230.03099999999998,
+        "averageSpecialistWaitSeconds": 35.6995,
+        "urgentWaitSeconds": 50.593999999999994,
+        "readsPerPatient": 0.36557,
+        "recaptures": 13.58,
+        "cameraUtilization": 0.360914,
+        "specialistUtilization": 0.24546099999999998
+      },
+      "std": {
+        "patients": 12.760350021191291,
+        "averageCompletionSeconds": 16.52224445434231,
+        "averageSpecialistWaitSeconds": 19.292439994847044,
+        "urgentWaitSeconds": 36.21353565759798,
+        "readsPerPatient": 0.05079048599232619,
+        "recaptures": 4.142390250196693,
+        "cameraUtilization": 0.029442365196120174,
+        "specialistUtilization": 0.04124837720578293
+      }
+    },
+    "no_ai": {
+      "parameters": {
+        "aiEnabled": false
+      },
+      "mean": {
+        "patients": 96.32,
+        "averageCompletionSeconds": 850.5835000000001,
+        "averageSpecialistWaitSeconds": 473.91,
+        "urgentWaitSeconds": 460.963,
+        "readsPerPatient": 1.0,
+        "recaptures": 7.835,
+        "cameraUtilization": 0.21146349999999997,
+        "specialistUtilization": 0.7819045
+      },
+      "std": {
+        "patients": 10.290142621746279,
+        "averageCompletionSeconds": 300.08761313244446,
+        "averageSpecialistWaitSeconds": 297.14796578108894,
+        "urgentWaitSeconds": 370.30452269536653,
+        "readsPerPatient": 0.0,
+        "recaptures": 2.9565998058682714,
+        "cameraUtilization": 0.021953754907136344,
+        "specialistUtilization": 0.07642065501100836
+      }
+    },
+    "poor_images": {
+      "parameters": {
+        "recaptureRate": 0.3,
+        "cameras": 1
+      },
+      "mean": {
+        "patients": 96.32,
+        "averageCompletionSeconds": 416.01599999999996,
+        "averageSpecialistWaitSeconds": 173.99200000000002,
+        "urgentWaitSeconds": 279.92650000000003,
+        "readsPerPatient": 0.367505,
+        "recaptures": 37.355,
+        "cameraUtilization": 0.552179,
+        "specialistUtilization": 0.29154250000000004
+      },
+      "std": {
+        "patients": 10.290142621746279,
+        "averageCompletionSeconds": 79.87331517084984,
+        "averageSpecialistWaitSeconds": 79.47944101287196,
+        "urgentWaitSeconds": 78.12342732648243,
+        "readsPerPatient": 0.06918404538387729,
+        "recaptures": 8.311702411956567,
+        "cameraUtilization": 0.0699867802233404,
+        "specialistUtilization": 0.0646357497401582
+      }
+    },
+    "retinagrade_b3_rates": {
+      "parameters": {
+        "referralRate": 0.361,
+        "urgentRate": 0.0542,
+        "dualReadRate": 0.3095
+      },
+      "mean": {
+        "patients": 96.32,
+        "averageCompletionSeconds": 339.849,
+        "averageSpecialistWaitSeconds": 252.7305,
+        "urgentWaitSeconds": 316.238,
+        "readsPerPatient": 0.548365,
+        "recaptures": 8.075,
+        "cameraUtilization": 0.21475049999999998,
+        "specialistUtilization": 0.435861
+      },
+      "std": {
+        "patients": 10.290142621746279,
+        "averageCompletionSeconds": 60.67621208153006,
+        "averageSpecialistWaitSeconds": 109.6825919397564,
+        "urgentWaitSeconds": 82.71886306966319,
+        "readsPerPatient": 0.07721315387065383,
+        "recaptures": 3.386252876368445,
+        "cameraUtilization": 0.024852721957432898,
+        "specialistUtilization": 0.07695502817102999
+      }
+    }
+  }
+}
