@@ -4,10 +4,12 @@ export const GRADES = ["No DR", "Mild NPDR", "Moderate NPDR", "Severe NPDR", "Pr
 export const GRADE_SHORT = ["R0", "R1", "R2", "R3", "R4"];
 
 export type Probability = { label: string; code: string; value: number };
+export type Dme = { probability: number; threshold: number; flag: boolean; label: string; note: string };
 export type Prediction = {
   grade: number; label: string; code: string; confidence: number; entropy: number; normalized_entropy: number;
   ensemble_disagreement: number; probabilities: Probability[]; severity_index: number | null;
   referable_probability: number; referable_threshold: number; referable: boolean;
+  referable_dr?: boolean; dme?: Dme | null;
   prediction_set: string[]; prediction_set_grades: number[]; set_coverage: number; set_guaranteed: boolean;
   calibrated: boolean; models: string[];
 };
