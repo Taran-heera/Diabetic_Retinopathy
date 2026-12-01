@@ -124,10 +124,17 @@ def classify(engine: Engine, tensor: torch.Tensor) -> dict[str, Any]:
     severity = None
     if engine.kind == "retinagrade":
         _, model, _ = engine.members[0]
-        views = torch.cat([tensor, torch.flip(tensor, [3]), torch.flip(tensor, [2])])
-        fmap = model.feature_map(views)
-        logits, ord_logits = model.heads(fmap)
-        pooled = model.pool(fmap).flatten(1).float()[:2].mean(0).cpu()  # same TTA as calibrated
+        # Views run one at a time: identical outputs, about a third of the activation memory
+        # (the free 512 MB host ran out of memory when all three went through as one batch).
+        outs, pooled_views = [], []
+        for view in (tensor, torch.flip(tensor, [3]), torch.flip(tensor, [2])):
+            fmap = model.feature_map(view)
+            outs.append(model.heads(fmap))
+            pooled_views.append(model.pool(fmap).flatten(1).float())
+            del fmap
+        logits = torch.cat([o[0] for o in outs])
+        ord_logits = torch.cat([o[1] for o in outs])
+        pooled = torch.cat(pooled_views)[:2].mean(0).cpu()  # same TTA as calibrated
         temperature = float(engine.calibration.get("temperature", 1.0))
         view_probs = torch.softmax(logits.float() / temperature, 1).cpu()
         probs = torch.softmax(logits[:2].float().mean(0) / temperature, 0).cpu()  # TTA as calibrated
