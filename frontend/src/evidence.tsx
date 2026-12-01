@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Explainability, GRADES, Prediction, Quality, Triage, fmtNum, pct } from "./api";
+import { Dme, Explainability, GRADES, Prediction, Quality, Triage, fmtNum, pct } from "./api";
 import { Card, Icon, OutcomeBadge, Ring, Segmented } from "./ui";
 
 /* ------------------------------------------------------------------ evidence viewer
@@ -129,7 +129,7 @@ export function AiResult({ prediction, triage, quality, inferenceMs, compact }: 
         <div className="row" style={{ marginBottom: 8 }}><OutcomeBadge outcome={triage.outcome} />
           {prediction.calibrated ? <span className="badge accent"><Icon name="shield" />Calibrated</span> : <span className="badge outline">Uncalibrated (legacy)</span>}</div>
         <h2>{prediction.label}</h2>
-        <p className="sub">AI grade estimate · referable DR {prediction.referable ? <b style={{ color: "var(--critical-ink)" }}>likely</b> : <b style={{ color: "var(--good-ink)" }}>unlikely</b>} ({pct(prediction.referable_probability)} vs {pct(prediction.referable_threshold)} threshold)</p>
+        <p className="sub">AI grade estimate · referable DR {(prediction.referable_dr ?? prediction.referable) ? <b style={{ color: "var(--critical-ink)" }}>likely</b> : <b style={{ color: "var(--good-ink)" }}>unlikely</b>} ({pct(prediction.referable_probability)} vs {pct(prediction.referable_threshold)} threshold)</p>
       </div>
       <Ring value={prediction.confidence} label="confidence" size={compact ? 104 : 128} />
     </div>
@@ -144,6 +144,8 @@ export function AiResult({ prediction, triage, quality, inferenceMs, compact }: 
       </p>
       <GradeBand prediction={prediction} />
     </div>
+
+    {prediction.dme && <DmeCard dme={prediction.dme} />}
 
     <div className="grid cols-2">
       <div className="card flat">
@@ -163,6 +165,27 @@ export function AiResult({ prediction, triage, quality, inferenceMs, compact }: 
         </dl>
       </div>
     </div>
+  </div>;
+}
+
+export function DmeCard({ dme }: { dme: Dme }) {
+  const p = Math.min(Math.max(dme.probability, 0), 1);
+  return <div className={`card flat dme-card ${dme.flag ? "flagged" : ""}`}>
+    <div className="row between" style={{ marginBottom: 4 }}>
+      <h3>Macular oedema (DME)</h3>
+      {dme.flag ? <span className="badge critical"><Icon name="alert" />Possible DME · refer for OCT</span>
+        : <span className="badge good"><Icon name="check" />Not detected</span>}
+    </div>
+    <p className="muted" style={{ fontSize: 13.5 }}>
+      {dme.flag ? "Signs consistent with macular oedema. Refer for OCT to confirm, whatever the DR grade."
+        : "No photographic signs of macular oedema above the screening threshold."}
+    </p>
+    <div className="dme-meter" role="meter" aria-label="Macular oedema probability" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p * 100)}>
+      <div className="track"><i style={{ width: `${p * 100}%` }} /><span className="tick" style={{ left: `${dme.threshold * 100}%` }} title={`Threshold ${pct(dme.threshold)}`} /></div>
+      <b>{pct(p)}</b>
+    </div>
+    <div className="dme-scale"><span>0%</span><span style={{ left: `${dme.threshold * 100}%` }}>threshold {pct(dme.threshold)}</span><span>100%</span></div>
+    <p className="muted" style={{ fontSize: 12.5, marginTop: 8 }}>{dme.note}</p>
   </div>;
 }
 

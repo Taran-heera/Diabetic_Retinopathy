@@ -633,3 +633,16 @@ input[type="range"]:hover { filter: drop-shadow(0 0 6px rgb(var(--glow-rgb) / .4
 @media (prefers-reduced-motion: reduce) {
   .pulse-pill, .orbit, .brand-mark, .orbit-ring, .orbit-halo, .orbit-core, .pulse-wave path, .brand-mark::after { animation: none !important; }
 }
+
+/* Macular oedema (DME) panel */
+.dme-card.flagged { border: 1px solid color-mix(in srgb, var(--critical) 35%, transparent); background: color-mix(in srgb, var(--critical-soft) 55%, var(--surface-2)); }
+.dme-meter { display: grid; grid-template-columns: minmax(0, 1fr) 52px; align-items: center; gap: 12px; margin-top: 12px; }
+.dme-meter b { text-align: right; font-size: 14px; }
+.dme-meter .track { position: relative; height: 12px; border-radius: 99px; background: var(--surface-3); }
+.dme-meter .track > i { display: block; height: 100%; border-radius: 99px; background: var(--good); transition: width .8s var(--ease); }
+.dme-card.flagged .dme-meter .track > i { background: var(--critical); }
+.dme-meter .tick { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--text); border-radius: 1px; }
+.dme-scale { position: relative; height: 16px; margin-right: 64px; font-size: 11.5px; color: var(--text-2); }
+.dme-scale span { position: absolute; top: 2px; transform: translateX(-50%); white-space: nowrap; }
+.dme-scale span:first-child { left: 0; transform: none; }
+.dme-scale span:last-child { right: 0; transform: none; }
